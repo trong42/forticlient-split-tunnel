@@ -36,8 +36,7 @@ final class AppModel: ObservableObject {
     @Published var formError: String?
     @Published var updateOffer: UpdateOffer?
     @Published var updateChecking = false
-
-    var openSettings: () -> Void = {}
+    @Published var panelSection: PanelSection = .overview
 
     let store: ConfigStore
     private var timer: Timer?

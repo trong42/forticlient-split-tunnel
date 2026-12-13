@@ -7,7 +7,6 @@ final class StatusItemController: NSObject {
     private let model: AppModel
     private let item: NSStatusItem
     private let popover = NSPopover()
-    private var settingsWindow: NSWindow?
     private var cancellable: AnyCancellable?
 
     init(model: AppModel) {
@@ -15,18 +14,17 @@ final class StatusItemController: NSObject {
         item = NSStatusBar.system.statusItem(withLength: 28)
         super.init()
 
-        popover.contentSize = NSSize(width: 360, height: 540)
+        popover.contentSize = NSSize(width: 340, height: 560)
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: StatusPanel(model: model))
+        popover.animates = true
+        popover.contentViewController = NSHostingController(
+            rootView: StatusPanel(model: model).preferredColorScheme(.dark)
+        )
 
         if let button = item.button {
             button.imagePosition = .imageOnly
             button.target = self
             button.action = #selector(togglePopover(_:))
-        }
-        model.openSettings = { [weak self] in
-            self?.popover.performClose(nil)
-            self?.showSettings()
         }
         cancellable = model.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in
@@ -34,23 +32,6 @@ final class StatusItemController: NSObject {
             }
         }
         render()
-    }
-
-    func showSettings() {
-        NSApp.activate()
-        if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
-            window.title = "FortiClient 分流設定"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 520, height: 560))
-            window.isReleasedWhenClosed = false
-            settingsWindow = window
-        }
-        model.beginEditing()
-        if settingsWindow?.isVisible != true {
-            settingsWindow?.center()
-        }
-        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     private func render() {
@@ -66,8 +47,8 @@ final class StatusItemController: NSObject {
             popover.performClose(sender)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
             model.pollRoutes(health: .ifDue)
         }
     }
-
 }

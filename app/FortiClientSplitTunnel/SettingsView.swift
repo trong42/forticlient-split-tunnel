@@ -4,8 +4,7 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
                 Text("內網網段")
                     .font(.headline)
                 Text("這些網段走 VPN，其餘流量走家裡的網路。一行一個，例如 192.168.10.0/24。")
@@ -67,7 +66,7 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                         if let offer = model.updateOffer {
-                            Text("有新版本 \(offer.version)，請從選單列下載。")
+                            Text("有新版本 \(offer.version)，請從「概覽」下載。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -76,10 +75,7 @@ struct SettingsView: View {
                 Button("卸載") { model.uninstall() }
                     .foregroundStyle(.red)
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(width: 520, height: 600)
     }
 
     private var homeWarnings: [String] {
