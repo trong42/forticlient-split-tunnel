@@ -6,7 +6,6 @@ enum PanelSection: String, CaseIterable, Identifiable {
     case routes
     case health
     case stats
-    case settings
 
     var id: String { rawValue }
 
@@ -16,7 +15,6 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .routes: return "路由"
         case .health: return "檢查"
         case .stats: return "統計"
-        case .settings: return "設定"
         }
     }
 
@@ -26,7 +24,6 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .routes: return "arrow.triangle.branch"
         case .health: return "checkmark.circle"
         case .stats: return "chart.bar"
-        case .settings: return "gearshape"
         }
     }
 
@@ -36,7 +33,6 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .routes: return StatusIcon.homeColor
         case .health: return StatusIcon.color(for: .healthy)
         case .stats: return NSColor.systemPurple
-        case .settings: return StatusIcon.color(for: .fullTunnel)
         }
     }
 }
@@ -49,7 +45,6 @@ final class PanelNavigation: ObservableObject {
     @Published var maxScrollHeight: CGFloat = 520
     var footerHeight: CGFloat = 170
     var maxTotalHeight: CGFloat = 760
-    var didPrepareSettings = false
     var onDesiredHeight: ((CGFloat) -> Void)?
 
     func updateMaxScreenHeight(_ visibleHeight: CGFloat) {
@@ -144,8 +139,6 @@ private struct SectionPages: View {
                     health
                 case .stats:
                     StatsView(model: model)
-                case .settings:
-                    SettingsView(model: model)
                 }
             }
             .id(navigation.section)
@@ -391,8 +384,8 @@ private struct CommandFooter: View {
         VStack(spacing: 0) {
             row("檢查 VPN 連線", enabled: !model.busy) { model.checkVPN() }
             updateRow
-            row(model.busy && model.busyText.hasPrefix("正在產生") ? "正在產生 Log…" : "Log", enabled: !model.busy) {
-                model.diagnose()
+            row("設定…", trailing: "⌘,") {
+                SettingsWindowController.shared.show(model: model)
             }
             row("關於 FortiClient 分流", trailing: AppVersion.marketing) {
                 AppDelegate.shared?.showAbout(nil)
@@ -481,19 +474,11 @@ private struct SectionTabBar: NSViewRepresentable {
 
         @MainActor
         func select(_ section: PanelSection, window: NSWindow?) {
-            var firstSettings = false
-            if section == .settings {
-                firstSettings = !navigation.didPrepareSettings
-                window?.makeKey()
-            } else if section == .stats {
+            if section == .stats {
                 model.refreshStats()
             }
             if navigation.section != section {
                 navigation.section = section
-            }
-            if firstSettings {
-                navigation.didPrepareSettings = true
-                model.beginEditing()
             }
         }
     }

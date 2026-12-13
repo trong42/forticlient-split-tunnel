@@ -22,8 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-切換分頁時補上平順的高度伸縮與淡入過渡動畫，不再閃爍跳動。
-包含依分頁內容自動調整視窗高度、「統計」分頁（SQLite + HTML 報表匯出）、每小時自動檢查更新、VPN 斷線警告與免密碼設定開關。"
+設定頁獨立成寬敞的彈跳視窗（支援 ⌘, 開啟與 ⌘S 儲存），並將「產生診斷 Log」與「打開 Log 資料夾」移入設定視窗。
+選單列主面板精簡為 概覽 / 路由 / 檢查 / 統計 四個分頁，底部改為檢查 VPN 連線、檢查更新、設定與關於。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber

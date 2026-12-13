@@ -55,11 +55,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AboutWindowController.shared.show(configURL: model.store.configURL)
     }
 
+    @objc func showSettings(_ sender: Any?) {
+        SettingsWindowController.shared.show(model: model)
+    }
+
     private func installAppMenu() {
         let appMenu = NSMenu()
         let about = NSMenuItem(title: "關於 FortiClient 分流", action: #selector(showAbout(_:)), keyEquivalent: "")
         about.target = self
         appMenu.addItem(about)
+        let settings = NSMenuItem(title: "設定…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "結束 FortiClient 分流", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         let root = NSMenu()
