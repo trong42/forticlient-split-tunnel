@@ -13,7 +13,16 @@ enum AppPaths {
         guard FileManager.default.fileExists(atPath: scripts.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             return nil
         }
+        // 從「應用程式」安裝的副本不要沿用開發機上的路徑。
+        guard bundleIsInside(url) else { return nil }
         return url
+    }
+
+    private static func bundleIsInside(_ root: URL) -> Bool {
+        let bundlePath = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        var rootPath = root.resolvingSymlinksInPath().path
+        if !rootPath.hasSuffix("/") { rootPath += "/" }
+        return bundlePath.hasPrefix(rootPath)
     }
 
     static func script(_ name: String) -> URL? {

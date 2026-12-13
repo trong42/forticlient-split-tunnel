@@ -48,7 +48,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("啟用、停用、重新套用和診斷都會再問一次管理員密碼。路由被改回去時，也只會跳一次密碼。")
+                Text("啟用、停用、重新套用、診斷和卸載都會再問一次管理員密碼。路由被改回去時，也只會跳一次密碼。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -66,11 +66,19 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
+                Button("卸載") { model.confirmUninstall = true }
+                    .foregroundStyle(.red)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 520, height: 560)
+        .frame(width: 520, height: 600)
+        .confirmationDialog("要卸載 FortiClient 分流嗎？", isPresented: $model.confirmUninstall, titleVisibility: .visible) {
+            Button("卸載", role: .destructive) { model.uninstall() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("會還原路由，移出登入項目，並刪掉設定與這個 App。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。")
+        }
     }
 
     private var homeWarnings: [String] {

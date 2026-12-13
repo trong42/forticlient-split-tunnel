@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     @Published var draftPin = true
     @Published var draftLaunch = true
     @Published var formError: String?
+    @Published var confirmUninstall = false
 
     var openSettings: () -> Void = {}
 
@@ -232,6 +233,62 @@ final class AppModel: ObservableObject {
 
     func openLogFolder() {
         NSWorkspace.shared.open(AppLog.directory)
+    }
+
+    /// 還原路由、移出登入項目、刪除設定，再把這個 App 刪掉。專案裡的 logs/ 不動。
+    func uninstall() {
+        guard !busy else { return }
+        guard let script = AppPaths.script("forticlient-split-tunnel") else {
+            alert = "找不到分流腳本，已停止卸載，路由沒有改。"
+            return
+        }
+        busy = true
+        busyText = "正在還原路由並卸載…"
+        alert = nil
+        let user = NSUserName()
+        let configPath = store.configURL.path
+        var off = "SUDO_USER=\(PrivilegeRunner.shQuote(user)) \(PrivilegeRunner.shQuote(script.path)) off"
+        if FileManager.default.fileExists(atPath: configPath) {
+            off += " --config \(PrivilegeRunner.shQuote(configPath))"
+        }
+        let shell = [
+            "export PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+            off,
+            "pkgutil --forget com.tingrong.FortiClientSplitTunnel || true",
+        ].joined(separator: " && ")
+        let bundlePath = Bundle.main.bundleURL.path
+        let supportPath = store.directory.path
+        let libraryLogs = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/FortiClientSplitTunnel").path
+        AppLog.event("卸載")
+        NSApp.activate()
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                PrivilegeRunner.run(command: shell)
+            }.value
+            switch result {
+            case .failure(let error):
+                busy = false
+                AppLog.event("卸載失敗\n\(error.logText)")
+                alert = error.message
+            case .success(let output):
+                AppLog.event("卸載路由已還原\n\(output)")
+                _ = LoginItem.setEnabled(false)
+                let files = FileManager.default
+                try? files.removeItem(atPath: supportPath)
+                if files.fileExists(atPath: libraryLogs) {
+                    try? files.removeItem(atPath: libraryLogs)
+                }
+                let cleanup = "sleep 1; rm -rf \(PrivilegeRunner.shQuote(bundlePath))"
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/bin/bash")
+                task.arguments = ["-c", cleanup]
+                task.standardOutput = FileHandle.nullDevice
+                task.standardError = FileHandle.nullDevice
+                try? task.run()
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     private func run(command: String, desiredOnSuccess: Bool?, reason: String) {

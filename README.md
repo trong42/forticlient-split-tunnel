@@ -25,28 +25,57 @@
 
 `10.0.0.0/8` 與 `172.16.0.0/12` 範圍很大。Docker、Tailscale 或其他 VPN 若用到這些網段，流量會走公司 VPN。固定 VPN DNS 期間，家裡的 `192.168.0.249` / `.250` 會連不到。
 
-### 建置與開啟
+### 修改後怎麼測、怎麼出安裝檔
 
-需要 Command Line Tools（不必安裝 Xcode）。只支援 Apple silicon。
+需要 Command Line Tools（不必安裝 Xcode）。只支援 Apple silicon、macOS 14 以上。版本顯示在「關於」和設定頁底部，格式是 `0.1.0（1）`：前面是版本，括號裡是 build。
 
-```bash
-./scripts/build-app.sh
-open build/FortiClientSplitTunnel.app
-```
+改 Swift 之後照下面做。只改 `scripts/forticlient-split-tunnel.sh` 時，從專案目錄打開的 App 會直接用那支腳本，不用重建；要給別人的安裝檔仍要從第 4 步重做。
 
-在終端機執行時會詢問要不要進版。直接按 Enter 只建置、不改版本。選 patch／minor／major 時，工作區必須是乾淨的：腳本會更新 `version.env`、commit，並打上 `vX.Y.Z` 這個 tag（不會 push）。非互動環境預設不進版，也可以寫 `./scripts/build-app.sh --bump patch`。
+1. **離線測試**（不用開 App，也不用 VPN）：
 
-版本顯示在「關於」和設定頁底部，格式是 `0.1.0（1）`：前面是版本，括號裡是 build。
+   ```bash
+   ./tests/run-tests.sh
+   ```
 
-產物是 ad-hoc 簽章的 `build/FortiClientSplitTunnel.app`，不會進 git。登入時啟動若失敗，設定頁會說明原因；要跟著登入穩定起來，把 App 複製到「應用程式」再打開一次。
+2. **不進版，只建置**。選單列若已有這個 App，先點「結束」，否則開到的還是舊程式。
 
-App 會優先呼叫專案裡的 `scripts/forticlient-split-tunnel.sh`，所以改腳本後不用重建。改 Swift 才需要再跑 `./scripts/build-app.sh`。
+   ```bash
+   ./scripts/build-app.sh --no-bump
+   ```
 
-離線測試：
+3. **點開執行檔，自己看一輪**。看選單列圖示、設定，以及「關於」裡的版本。要測分流就連上 FortiClient，再按「啟用分流」。
 
-```bash
-./tests/run-tests.sh
-```
+   ```bash
+   open build/FortiClientSplitTunnel.app
+   ```
+
+4. **確認沒問題後才進版。** 進版前工作區必須是乾淨的，所以功能變更要先 commit。然後：
+
+   ```bash
+   ./scripts/build-app.sh --bump patch
+   ```
+
+   `patch` 會把 `0.1.0` 進成 `0.1.1`。較大的改動改用 `--bump minor`（`0.2.0`）或 `--bump major`（`1.0.0`）。這一步會更新 `version.env`、commit、打上 `vX.Y.Z` tag，並再建一次 App。它不會 push。
+
+5. **用新版本做安裝檔**，再雙擊安裝。安裝程式會把 App 放到「應用程式」。
+
+   ```bash
+   ./scripts/build-pkg.sh
+   open build/FortiClientSplitTunnel-0.1.1.pkg
+   ```
+
+   檔名裡的版號跟 `version.env` 一樣。`build-pkg.sh` 不會再進版。
+
+6. **要送到 GitHub 時**，連 tag 一起推：
+
+   ```bash
+   git push
+   git push --tags
+   ```
+
+`build/` 裡的 App 和 `.pkg` 不會進 git。安裝檔沒有 Developer ID，也沒有公證。在這台 Mac 上可以直接雙擊。拿到別台 Apple silicon、macOS 14 以上的 Mac 時，系統會擋下未驗證的開發者；到「系統設定 > 隱私權與安全性」允許之後才能安裝。Intel Mac 與 macOS 13 以前無法使用。
+
+安裝程式不能反安裝。打開 App 的「設定」，按最下面的「卸載」。它會還原路由、移出登入項目，再刪掉設定和 App。專案裡的 `logs/` 會留下。
 
 ## 目錄
 
@@ -56,6 +85,7 @@ App 會優先呼叫專案裡的 `scripts/forticlient-split-tunnel.sh`，所以�
 | `tests/run-tests.sh` | 離線測試（不需 VPN、root 或網路） |
 | `app/FortiClientSplitTunnel/` | Menu bar App 原始碼 |
 | `scripts/build-app.sh` | 編譯並 ad-hoc 簽章 |
+| `scripts/build-pkg.sh` | 做成雙擊安裝的 `.pkg` |
 | `scripts/forticlient-split-tunnel.sh` | 分流開關：`on` / `off` / `status` / `watch` / `show-config` |
 | `scripts/vpn-diagnose.sh` | 離線診斷，結果寫進 `logs/` |
 | `logs/app/` | App 狀態（`status.txt`）與操作紀錄（`events.log`） |
