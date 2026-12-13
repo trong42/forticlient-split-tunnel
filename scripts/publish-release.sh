@@ -22,9 +22,9 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
+開發版建置與正式安裝檔完全隔離（開發版會加上 [DEV] 名稱前綴與圖示角標），正式版安裝檔不變。
 VPN 連上時會自動打開選單列面板，方便立即決定是否啟用分流（可在設定中關閉）。
-新增經典雙路分流 App Icon。
-停用分流時清掉分流期間留下的本機路由快取；結束 App 時若分流還在，會先停用分流再離開。"
+新增經典雙路分流 App Icon；停用分流時清掉本機路由快取，結束前若分流還在會先停用。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber

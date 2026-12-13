@@ -9,13 +9,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/version.env"
-"$ROOT/scripts/build-app.sh" --no-bump
-
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/root" "$STAGE/resources"
 
-cp -R "$ROOT/build/FortiClientSplitTunnel.app" "$STAGE/root/FortiClientSplitTunnel.app"
+"$ROOT/scripts/build-app.sh" --no-bump --release --out "$STAGE/root/FortiClientSplitTunnel.app"
 # 安裝包不要帶這台開發機的專案路徑。
 plutil -remove FortiSplitRepoRoot "$STAGE/root/FortiClientSplitTunnel.app/Contents/Info.plist"
 codesign --force --sign - "$STAGE/root/FortiClientSplitTunnel.app"

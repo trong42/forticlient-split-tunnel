@@ -46,7 +46,7 @@
 3. **點開執行檔，自己看一輪**。看選單列圖示、設定，以及「關於」裡的版本。要測分流就連上 FortiClient，再按「啟用分流」。
 
    ```bash
-   open build/FortiClientSplitTunnel.app
+   open build/DEV-FortiClientSplitTunnel.app
    ```
 
 4. **先 commit 功能變更。** 進版要求工作區是乾淨的，而且進版那一個 commit 只會包含 `version.env`。

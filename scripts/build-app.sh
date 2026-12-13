@@ -6,13 +6,23 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/app/FortiClientSplitTunnel"
-APP="$ROOT/build/FortiClientSplitTunnel.app"
+APP_OUT=""
+RELEASE_MODE=0
 VERSION_FILE="$ROOT/version.env"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 
 BUMP=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --release)
+      RELEASE_MODE=1
+      shift
+      ;;
+    --out)
+      [[ $# -ge 2 ]] || { echo "用法：--out <path>" >&2; exit 1; }
+      APP_OUT="$2"
+      shift 2
+      ;;
     --bump)
       [[ $# -ge 2 ]] || { echo "用法：--bump patch|minor|major" >&2; exit 1; }
       BUMP="$2"
@@ -148,6 +158,22 @@ EOF
     ;;
 esac
 
+if [[ "$RELEASE_MODE" -eq 1 ]]; then
+  APP="${APP_OUT:-$ROOT/build/FortiClientSplitTunnel.app}"
+  BUNDLE_EXEC="FortiClientSplitTunnel"
+  BUNDLE_ID="com.tingrong.FortiClientSplitTunnel"
+  BUNDLE_DISPLAY="FortiClient 分流"
+  BUNDLE_ICON="$SRC/AppIcon.icns"
+else
+  APP="${APP_OUT:-$ROOT/build/DEV-FortiClientSplitTunnel.app}"
+  BUNDLE_EXEC="DEV-FortiClientSplitTunnel"
+  BUNDLE_ID="com.tingrong.FortiClientSplitTunnel.dev"
+  BUNDLE_DISPLAY="[DEV] FortiClient 分流"
+  BUNDLE_ICON="$SRC/AppIcon-Dev.icns"
+  # 清掉舊版殘留的開發機同名 App，避免 Spotlight 搜尋到重複項目。
+  rm -rf "$ROOT/build/FortiClientSplitTunnel.app" "$ROOT/build/FortiClientSplitTunnel-Dev.app"
+fi
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -160,7 +186,7 @@ xcrun swiftc \
   -framework AppKit \
   -framework SwiftUI \
   -framework ServiceManagement \
-  -o "$APP/Contents/MacOS/FortiClientSplitTunnel" \
+  -o "$APP/Contents/MacOS/$BUNDLE_EXEC" \
   "$SRC"/*.swift
 
 sed \
@@ -168,7 +194,12 @@ sed \
   -e "s|__MARKETING_VERSION__|$VERSION|g" \
   -e "s|__BUILD_NUMBER__|$BUILD|g" \
   "$SRC/Info.plist" > "$APP/Contents/Info.plist"
-cp "$SRC/AppIcon.icns" "$ROOT/scripts/forticlient-split-tunnel.sh" "$ROOT/scripts/vpn-diagnose.sh" "$APP/Contents/Resources/"
+plutil -replace CFBundleExecutable -string "$BUNDLE_EXEC" "$APP/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP/Contents/Info.plist"
+plutil -replace CFBundleDisplayName -string "$BUNDLE_DISPLAY" "$APP/Contents/Info.plist"
+plutil -replace CFBundleName -string "$BUNDLE_DISPLAY" "$APP/Contents/Info.plist"
+cp "$BUNDLE_ICON" "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/scripts/forticlient-split-tunnel.sh" "$ROOT/scripts/vpn-diagnose.sh" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh \
   "$ROOT/scripts/forticlient-split-tunnel.sh" \
   "$ROOT/scripts/vpn-diagnose.sh" \
