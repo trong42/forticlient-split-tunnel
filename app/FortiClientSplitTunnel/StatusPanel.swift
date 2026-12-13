@@ -240,21 +240,21 @@ private struct SectionPages: View {
         VStack(spacing: 2) {
             switch model.phase {
             case .vpnDown:
-                actionRow("啟用分流", enabled: false) { model.enableSplit() }
+                actionRow("啟用分流", enabled: false, tint: .systemGreen) { model.enableSplit() }
                 if model.desiredEnabled {
                     actionRow("不再提醒", enabled: !model.busy) { model.stopAutoReapply() }
                 }
             case .fullTunnel:
-                actionRow("啟用分流", enabled: !model.busy) { model.enableSplit() }
+                actionRow("啟用分流", enabled: !model.busy, tint: .systemGreen) { model.enableSplit() }
             case .needsReapply:
-                actionRow("重新套用", enabled: !model.busy) { model.reapply() }
-                actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
+                actionRow("重新套用", enabled: !model.busy, tint: .systemOrange) { model.reapply() }
+                actionRow("停用分流", enabled: !model.busy, tint: .systemRed) { model.disableSplit() }
                 actionRow("不再提醒", enabled: !model.busy) { model.stopAutoReapply() }
             case .healthy:
-                actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
+                actionRow("停用分流", enabled: !model.busy, tint: .systemRed) { model.disableSplit() }
             case .checkFailed:
-                actionRow("重新套用", enabled: !model.busy) { model.reapply() }
-                actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
+                actionRow("重新套用", enabled: !model.busy, tint: .systemOrange) { model.reapply() }
+                actionRow("停用分流", enabled: !model.busy, tint: .systemRed) { model.disableSplit() }
             }
         }
     }
@@ -285,8 +285,14 @@ private struct SectionPages: View {
         }
     }
 
-    private func actionRow(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        commandRow(title, enabled: enabled, action: action)
+    @ViewBuilder
+    private func actionRow(_ title: String, enabled: Bool, tint: NSColor? = nil, action: @escaping () -> Void) -> some View {
+        if let tint {
+            MenuCommandRow(title: title, trailing: nil, enabled: enabled, tint: tint, action: action)
+                .padding(.vertical, 3)
+        } else {
+            commandRow(title, enabled: enabled, action: action)
+        }
     }
 
     private func commandRow(
@@ -497,6 +503,7 @@ private struct MenuCommandRow: NSViewRepresentable {
     var trailing: String?
     var warning: Bool = false
     var enabled: Bool
+    var tint: NSColor? = nil
     var action: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -514,13 +521,14 @@ private struct MenuCommandRow: NSViewRepresentable {
         view.title = title
         view.trailing = trailing
         view.warns = warning
+        view.tint = tint
         view.isEnabled = enabled
         view.onClick = { context.coordinator.action() }
         view.needsDisplay = true
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CommandRowView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 320, height: 28)
+        CGSize(width: proposal.width ?? 320, height: tint == nil ? 28 : 38)
     }
 
     final class Coordinator {
@@ -533,9 +541,11 @@ private final class CommandRowView: NSView {
     var title = ""
     var trailing: String?
     var warns = false
+    var tint: NSColor?
     var isEnabled = true
     var onClick: () -> Void = {}
     private var hovered = false
+    private var pressed = false
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: 28)
@@ -561,14 +571,27 @@ private final class CommandRowView: NSView {
         needsDisplay = true
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    // 面板還不是作用中視窗時，第一下點擊也要算數，不必按兩下。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard tint != nil else { return }
+        pressed = true
+        needsDisplay = true
+    }
 
     override func mouseUp(with event: NSEvent) {
+        pressed = false
+        needsDisplay = true
         guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         onClick()
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let tint {
+            drawProminent(tint)
+            return
+        }
         if warns && isEnabled {
             NSColor.systemOrange.withAlphaComponent(0.22).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
@@ -593,5 +616,19 @@ private final class CommandRowView: NSView {
             )
             extra.draw(at: NSPoint(x: bounds.width - 12 - extra.size().width, y: y))
         }
+    }
+
+    private func drawProminent(_ tint: NSColor) {
+        let rect = bounds.insetBy(dx: 8, dy: 2)
+        let alpha: CGFloat = !isEnabled ? 0.25 : (pressed ? 0.7 : (hovered ? 1.0 : 0.88))
+        tint.withAlphaComponent(alpha).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+        let color: NSColor = isEnabled ? .white : NSColor.white.withAlphaComponent(0.5)
+        let text = NSAttributedString(
+            string: title,
+            attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: color]
+        )
+        let size = text.size()
+        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
 }

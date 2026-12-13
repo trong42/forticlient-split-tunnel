@@ -481,6 +481,32 @@ restore_full_tunnel() {
   now="$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')"
   [[ "$now" == "$VPN_IFACE" ]] || die "Default route is still ${now:-missing}, not $VPN_IFACE"
   log "Default route -> $VPN_IFACE"
+  flush_local_cloned_routes
+}
+
+# macOS clones a host route (flags G+H+W) for every destination reached through
+# the local gateway while split was on. Those stay after the default moves back
+# to the VPN, so already-visited sites keep going out the local network.
+flush_local_cloned_routes() {
+  [[ -n "${LOCAL_GW:-}" ]] || return 0
+  local dest gw flags iface count=0
+  while read -r dest gw flags iface; do
+    [[ "$gw" == "$LOCAL_GW" ]] || continue
+    [[ "$flags" == *G* && "$flags" == *H* && "$flags" == *W* ]] || continue
+    [[ "$dest" == default ]] && continue
+    if [[ "$flags" == *I* ]]; then
+      route -n delete -host "$dest" -ifscope "$iface" >/dev/null 2>&1 || true
+    else
+      route -n delete -host "$dest" >/dev/null 2>&1 || true
+    fi
+    count=$((count + 1))
+  done < <(netstat -rn -f inet | awk 'NR>3 {print $1,$2,$3,$4}')
+  log "Cleared $count cached host routes via $LOCAL_GW"
+  local probe
+  probe="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2; exit}')"
+  log "Check: 1.1.1.1 now goes via ${probe:-?}"
+  log "Remaining non-default routes via $LOCAL_GW:"
+  netstat -rn -f inet | awk -v gw="$LOCAL_GW" 'NR>3 && $2==gw && $1!="default" {print "  " $0}'
 }
 
 cmd_off() {
