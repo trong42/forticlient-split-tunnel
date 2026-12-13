@@ -52,12 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showAbout(_ sender: Any?) {
-        NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "FortiClient 分流",
-            .applicationVersion: AppVersion.marketing,
-            .version: AppVersion.build,
-        ])
+        AboutWindowController.shared.show(configURL: model.store.configURL)
     }
 
     private func installAppMenu() {

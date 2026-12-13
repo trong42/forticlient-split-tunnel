@@ -310,7 +310,7 @@ private struct CommandFooter: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("立即檢查", enabled: !model.busy) { model.checkVPN() }
+            row("檢查 VPN 連線", enabled: !model.busy) { model.checkVPN() }
             updateRow
             row(model.busy && model.busyText.hasPrefix("正在產生") ? "正在產生 Log…" : "Log", enabled: !model.busy) {
                 model.diagnose()
@@ -325,8 +325,12 @@ private struct CommandFooter: View {
     @ViewBuilder
     private var updateRow: some View {
         if let offer = model.updateOffer {
-            row("有更新 \(offer.version)", warning: true, enabled: !model.busy) {
-                model.downloadUpdate()
+            if model.busy && model.busyText.hasPrefix("正在下載") {
+                row("正在下載 \(offer.version)…", warning: true, enabled: false) {}
+            } else {
+                row("下載並安裝 \(offer.version)", trailing: "有新版本", warning: true, enabled: !model.busy) {
+                    model.downloadUpdate()
+                }
             }
         } else {
             row(model.updateChecking ? "正在檢查更新…" : "檢查更新", enabled: !model.updateChecking && !model.busy) {
