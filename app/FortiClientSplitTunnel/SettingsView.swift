@@ -52,9 +52,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             frame.size = savedSize
             window.setFrame(frame, display: false)
         }
+        // 開啟設定視窗時暫時在 Dock 顯示 App 圖示，方便切換視窗。
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // 關閉設定視窗後切回純狀態列模式，保持 Dock 乾淨。
+        DispatchQueue.main.async {
+            if self.window?.isVisible != true {
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
     }
 
     func requestClose() {
@@ -178,6 +189,7 @@ final class SettingsNavState: ObservableObject {
     @Published var selected: SettingsCategory = .general
     @Published var query = ""
     @Published var showSidebar = true
+    @Published var showLicense = false
     @Published private(set) var history: [SettingsCategory] = [.general]
     @Published private(set) var historyIndex = 0
 
@@ -949,6 +961,17 @@ struct SettingsView: View {
                                 .buttonStyle(.bordered)
                                 .disabled(model.updateChecking || model.busy)
                             }
+                            if let progress = model.updateProgress {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ProgressView(value: progress)
+                                        .progressViewStyle(.linear)
+                                    Text("正在下載安裝檔… \(Int((progress * 100).rounded()))%")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                .padding(.top, 2)
+                            }
                         } else {
                             HStack(spacing: 6) {
                                 Image(systemName: model.updateNote == "檢查失敗" ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
@@ -982,6 +1005,39 @@ struct SettingsView: View {
                     legendRow(StatusIcon.color(for: .fullTunnel), "橘點", "VPN 已連，一般上網仍走公司隧道")
                     legendRow(StatusIcon.color(for: .healthy), "綠點", "分流運作中")
                     legendRow(StatusIcon.color(for: .needsReapply), "紅點", "路由被改回或檢查失敗")
+                }
+                .padding(14)
+            }
+
+            Text("授權條款（License）")
+                .font(.headline)
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        rowHeader(
+                            symbol: "doc.plaintext",
+                            color: .gray,
+                            title: "開放原始碼授權與系統框架聲明",
+                            subtitle: "本軟體以 MIT License 釋出；僅使用 macOS 內建系統框架，未包含第三方開源套件。"
+                        )
+                        Spacer()
+                        Button(nav.showLicense ? "收起" : "檢視全文") {
+                            nav.showLicense.toggle()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if nav.showLicense {
+                        Divider().opacity(0.35)
+                        Text(Self.licenseNoticeText)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
                 }
                 .padding(14)
             }
@@ -1024,6 +1080,35 @@ struct SettingsView: View {
         f.timeStyle = .short
         return f
     }()
+
+    private static let licenseNoticeText = """
+    MIT License
+
+    Copyright (c) 2026 Ting Rong
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+    ---
+    系統框架使用聲明：
+    本應用程式僅連結 Apple macOS 內建框架（AppKit、SwiftUI、Foundation、
+    ServiceManagement、Carbon、SQLite3），無嵌入額外第三方開源函式庫。
+    """
 
     // MARK: - Bottom Bar
 

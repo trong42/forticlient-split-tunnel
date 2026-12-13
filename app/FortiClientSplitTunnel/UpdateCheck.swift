@@ -115,13 +115,13 @@ enum UpdateClient {
         }
     }
 
-    static func download(_ url: URL) async -> DownloadResult {
+    static func download(_ url: URL, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async -> DownloadResult {
         var request = URLRequest(url: url)
         request.setValue("FortiClientSplitTunnel", forHTTPHeaderField: "User-Agent")
         let temp: URL
         let response: URLResponse
         do {
-            (temp, response) = try await URLSession.shared.download(for: request)
+            (temp, response) = try await DownloadDelegate.download(request: request, onProgress: onProgress)
         } catch {
             return .failed("下載安裝檔失敗：\(error.localizedDescription)")
         }
@@ -141,6 +141,75 @@ enum UpdateClient {
             return .failed("無法儲存安裝檔：\(error.localizedDescription)")
         }
         return .saved(destination)
+    }
+}
+
+private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (Double) -> Void
+    private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
+    private var lastReported: Double = -1
+
+    init(onProgress: @escaping @Sendable (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    static func download(
+        request: URLRequest,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (URL, URLResponse) {
+        let delegate = DownloadDelegate(onProgress: onProgress)
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        return try await withCheckedThrowingContinuation { continuation in
+            delegate.continuation = continuation
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let fraction = min(1.0, max(0.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        if fraction - lastReported >= 0.01 || fraction >= 1.0 {
+            lastReported = fraction
+            onProgress(fraction)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        // Move out of URLSession's ephemeral temp location before returning from delegate.
+        let safeTemp = FileManager.default.temporaryDirectory.appendingPathComponent("fst-dl-\(UUID().uuidString).pkg")
+        do {
+            try FileManager.default.moveItem(at: location, to: safeTemp)
+            guard let response = downloadTask.response else {
+                continuation?.resume(throwing: URLError(.badServerResponse))
+                continuation = nil
+                session.finishTasksAndInvalidate()
+                return
+            }
+            onProgress(1.0)
+            continuation?.resume(returning: (safeTemp, response))
+        } catch {
+            continuation?.resume(throwing: error)
+        }
+        continuation = nil
+        session.finishTasksAndInvalidate()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error, let cont = continuation {
+            continuation = nil
+            cont.resume(throwing: error)
+        }
+        session.finishTasksAndInvalidate()
     }
 }
 

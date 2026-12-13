@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     @Published var updateChecking = false
     @Published var updateNote: String?
     @Published var lastUpdateCheck: Date?
+    @Published var updateProgress: Double?
 
     let store: ConfigStore
     let statsStore: StatsStore
@@ -149,11 +150,17 @@ final class AppModel: ObservableObject {
         guard let offer = updateOffer, !busy else { return }
         busy = true
         busyText = "正在下載 \(offer.version)…"
+        updateProgress = 0
         alert = nil
         let packageURL = offer.packageURL
         Task {
-            let result = await UpdateClient.download(packageURL)
+            let result = await UpdateClient.download(packageURL) { [weak self] fraction in
+                Task { @MainActor in
+                    self?.updateProgress = fraction
+                }
+            }
             busy = false
+            updateProgress = nil
             switch result {
             case .saved(let file):
                 AppLog.event("已下載 \(file.path)")

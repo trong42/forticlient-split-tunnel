@@ -398,13 +398,27 @@ private struct CommandFooter: View {
     private var updateRow: some View {
         if let offer = model.updateOffer {
             let downloading = model.busy && model.busyText.hasPrefix("正在下載")
-            row(
-                "下載並安裝 \(offer.version)",
-                trailing: downloading ? "正在下載…" : "有新版本",
-                warning: true,
-                enabled: !model.busy
-            ) {
-                model.downloadUpdate()
+            let pctText: String = {
+                if downloading, let p = model.updateProgress {
+                    return "下載中 \(Int((p * 100).rounded()))%"
+                }
+                return downloading ? "正在下載…" : "有新版本"
+            }()
+            VStack(spacing: 4) {
+                row(
+                    "下載並安裝 \(offer.version)",
+                    trailing: pctText,
+                    warning: true,
+                    enabled: !model.busy
+                ) {
+                    model.downloadUpdate()
+                }
+                if downloading, let progress = model.updateProgress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 4)
+                }
             }
         } else {
             row(
