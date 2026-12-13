@@ -29,6 +29,56 @@ grep -q -- '--install-location Applications' "$ROOT/scripts/build-pkg.sh" || fai
 grep -q 'enable_currentUserHome="true"' "$ROOT/scripts/build-pkg.sh" || fail "pkg must enable the current user home"
 grep -q 'enable_localSystem="false"' "$ROOT/scripts/build-pkg.sh" || fail "pkg must not install for all users"
 grep -q 'auth="none"' "$ROOT/scripts/build-pkg.sh" || fail "user install must not require an admin password"
+grep -q -- '--scripts' "$ROOT/scripts/build-pkg.sh" || fail "pkg must quit and relaunch via component scripts"
+grep -q 'require-scripts="true"' "$ROOT/scripts/build-pkg.sh" || fail "installer must run the quit and relaunch scripts"
+bash -n "$ROOT/scripts/pkg-scripts/preinstall"
+bash -n "$ROOT/scripts/pkg-scripts/postinstall"
+bash -n "$ROOT/scripts/pkg-scripts/relaunch.sh"
+
+# preinstall asks the running app to quit, then waits until it is gone.
+FAKE="$TMP/fake-bin"
+mkdir -p "$FAKE"
+cat >"$FAKE/pgrep" <<'EOF'
+#!/bin/bash
+nfile="${FST_PGREP_COUNT:?}"
+n=0
+[[ -f "$nfile" ]] && n="$(cat "$nfile")"
+n=$((n + 1))
+echo "$n" >"$nfile"
+[[ "$n" -le 2 ]]
+EOF
+cat >"$FAKE/killall" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"${FST_KILL_LOG:?}"
+EOF
+chmod 755 "$FAKE/pgrep" "$FAKE/killall"
+FST_PGREP_COUNT="$TMP/pgrep-count" FST_KILL_LOG="$TMP/kill.log" \
+  FST_TEST_PATH=1 PATH="$FAKE:$PATH" HOME="$TMP/home" \
+  "$ROOT/scripts/pkg-scripts/preinstall"
+grep -qx -- '-TERM FortiClientSplitTunnel' "$TMP/kill.log" || fail "preinstall should terminate the running app"
+grep -q 'KILL' "$TMP/kill.log" && fail "preinstall should not force-quit after the app exits"
+[[ -f "$TMP/home/Library/Logs/FortiClientSplitTunnel/pkg-install.log" ]] || fail "preinstall should leave an install log"
+
+# relaunch waits until the installed bundle reports this package version.
+mkdir -p "$TMP/home/Applications/FortiClientSplitTunnel.app/Contents"
+PLIST="$TMP/home/Applications/FortiClientSplitTunnel.app/Contents/Info.plist"
+plutil -create xml1 "$PLIST"
+plutil -replace CFBundleShortVersionString -string 0.1.4 "$PLIST"
+cat >"$FAKE/open" <<'EOF'
+#!/bin/bash
+/usr/bin/plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" >>"${FST_OPEN_LOG:?}"
+EOF
+chmod 755 "$FAKE/open"
+sed 's/__VERSION__/0.1.5/g' "$ROOT/scripts/pkg-scripts/relaunch.sh" >"$TMP/relaunch.sh"
+chmod 755 "$TMP/relaunch.sh"
+(
+  sleep 0.6
+  plutil -replace CFBundleShortVersionString -string 0.1.5 "$PLIST"
+) &
+FST_OPEN_LOG="$TMP/open.log" FST_TEST_PATH=1 PATH="$FAKE:$PATH" HOME="$TMP/home" \
+  "$TMP/relaunch.sh"
+grep -qx '0.1.5' "$TMP/open.log" || fail "relaunch should open only after the new version is in place"
+[[ "$(wc -l <"$TMP/open.log" | tr -d ' ')" == "1" ]] || fail "relaunch should open the app once"
 
 defaults="$("$SPLIT" show-config)"
 printf '%s\n' "$defaults" | grep -qx 'pinVpnDns=1' || fail "default pin"

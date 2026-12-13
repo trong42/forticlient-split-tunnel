@@ -1,0 +1,17 @@
+#!/bin/bash
+# 安裝完成後打開 App。脫離安裝程式的行程，避免 installd 把等待中的腳本一起清掉。
+set -u
+if [[ "${FST_TEST_PATH:-}" != "1" ]]; then
+  export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+if [[ "${FST_NO_DETACH:-}" == "1" ]]; then
+  exec "$here/relaunch.sh"
+fi
+
+copy="$(mktemp)"
+cp "$here/relaunch.sh" "$copy"
+chmod 755 "$copy"
+FST_RELAUNCH_TEMP=1 perl -e 'use POSIX qw(setsid); fork and exit; setsid(); fork and exit; exec @ARGV or exit 1;' -- /bin/bash "$copy"
+exit 0

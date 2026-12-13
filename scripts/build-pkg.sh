@@ -20,8 +20,14 @@ cp -R "$ROOT/build/FortiClientSplitTunnel.app" "$STAGE/root/FortiClientSplitTunn
 plutil -remove FortiSplitRepoRoot "$STAGE/root/FortiClientSplitTunnel.app/Contents/Info.plist"
 codesign --force --sign - "$STAGE/root/FortiClientSplitTunnel.app"
 
+mkdir -p "$STAGE/scripts"
+COPYFILE_DISABLE=1 cp "$ROOT/scripts/pkg-scripts/preinstall" "$ROOT/scripts/pkg-scripts/postinstall" "$STAGE/scripts/"
+sed "s/__VERSION__/${VERSION}/g" "$ROOT/scripts/pkg-scripts/relaunch.sh" > "$STAGE/scripts/relaunch.sh"
+chmod 755 "$STAGE/scripts/preinstall" "$STAGE/scripts/postinstall" "$STAGE/scripts/relaunch.sh"
+
 pkgbuild \
   --root "$STAGE/root" \
+  --scripts "$STAGE/scripts" \
   --identifier com.tingrong.FortiClientSplitTunnel \
   --version "$VERSION" \
   --install-location Applications \
@@ -31,6 +37,7 @@ pkgbuild \
 EXPANDED="$STAGE/expanded-component"
 pkgutil --expand "$STAGE/FortiClientSplitTunnel-component.pkg" "$EXPANDED"
 sed -i '' 's/auth="root"/auth="none"/' "$EXPANDED/PackageInfo"
+find "$EXPANDED" -name '._*' -delete
 grep -q 'auth="none"' "$EXPANDED/PackageInfo"
 grep -q 'install-location="Applications"' "$EXPANDED/PackageInfo"
 rm -f "$STAGE/FortiClientSplitTunnel-component.pkg"
@@ -48,7 +55,7 @@ cat >"$STAGE/resources/welcome.html" <<'EOF'
 </head>
 <body>
 <p>這個安裝程式會把 <strong>FortiClient 分流</strong> 放到你個人的「應用程式」資料夾，不會寫進系統的「應用程式」。</p>
-<p>這一步不用管理員密碼。裝好後從啟動台打開。它會住在選單列，不出現在 Dock。</p>
+<p>這一步不用管理員密碼。若選單列已經開著舊版，安裝時會先關掉它，裝好後自動打開新版。它會住在選單列，不出現在 Dock。</p>
 <p>改路由時，App 會另外再問一次管理員密碼。那一步不在這個安裝畫面裡。</p>
 </body>
 </html>
@@ -64,7 +71,7 @@ cat >"$STAGE/resources/conclusion.html" <<'EOF'
 </style>
 </head>
 <body>
-<p>安裝完成。請打開個人「應用程式」資料夾裡的 FortiClient 分流。</p>
+<p>安裝完成。App 會自動打開，圖示出現在選單列。</p>
 <p>連上 FortiClient 之後，點選單列圖示，再按「啟用分流」。</p>
 </body>
 </html>
@@ -76,7 +83,7 @@ cat >"$STAGE/distribution.xml" <<EOF
     <title>FortiClient 分流</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <options customize="never" require-scripts="true" hostArchitectures="arm64"/>
     <domains enable_localSystem="false" enable_currentUserHome="true" enable_anywhere="false"/>
     <installation-check script="installationCheck()"/>
     <script>

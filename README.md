@@ -71,7 +71,7 @@
    gh auth status || gh auth login
    ```
 
-8. **推上 GitHub 並發佈 Release。** `publish-release.sh` 會 push 目前的 commit 和 `vX.Y.Z` tag，再把 `.pkg` 掛到該 tag 的 Release。已安裝的 App 啟動時會讀 `releases/latest`；有較新的安裝檔時，選單列出現「下載並安裝」。它只打開安裝程式，不會自己換掉正在跑的程式。裝好後要點「結束」，再從個人「應用程式」打開。帶有檢查功能的那一版不會提示自己，從下一個 Release 起才會出現更新。
+8. **推上 GitHub 並發佈 Release。** `publish-release.sh` 會 push 目前的 commit 和 `vX.Y.Z` tag，再把 `.pkg` 掛到該 tag 的 Release。已安裝的 App 啟動時會讀 `releases/latest`；有較新的安裝檔時，選單列出現「下載並安裝」。它會打開安裝程式。安裝程式先關掉正在跑的舊版，裝好後自動打開新版。帶有檢查功能的那一版不會提示自己，從下一個 Release 起才會出現更新。
 
    ```bash
    ./scripts/publish-release.sh

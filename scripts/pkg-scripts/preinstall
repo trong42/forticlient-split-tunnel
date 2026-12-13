@@ -1,0 +1,41 @@
+#!/bin/bash
+# 安裝檔案之前先關掉正在跑的 App。否則選單列會繼續顯示舊版本。
+set -u
+if [[ "${FST_TEST_PATH:-}" != "1" ]]; then
+  export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+install_home() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    local console
+    console="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
+    if [[ -n "$console" && "$console" != "root" ]]; then
+      dscl . -read "/Users/${console}" NFSHomeDirectory 2>/dev/null | awk '{print $2}'
+      return
+    fi
+  fi
+  printf '%s\n' "${HOME:-/}"
+}
+
+home="$(install_home)"
+logdir="${home}/Library/Logs/FortiClientSplitTunnel"
+mkdir -p "$logdir" 2>/dev/null || true
+note() { echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] $*" >> "${logdir}/pkg-install.log" 2>/dev/null || true; }
+
+if ! pgrep -x FortiClientSplitTunnel >/dev/null 2>&1; then
+  note "安裝前沒有正在跑的 App"
+  exit 0
+fi
+
+note "安裝前結束舊版"
+killall -TERM FortiClientSplitTunnel || true
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if ! pgrep -x FortiClientSplitTunnel >/dev/null 2>&1; then
+    note "舊版已結束"
+    exit 0
+  fi
+  sleep 0.2
+done
+killall -KILL FortiClientSplitTunnel || true
+note "舊版未在期限內結束，已強制關閉"
+exit 0

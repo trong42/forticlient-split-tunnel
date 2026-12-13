@@ -122,7 +122,7 @@ struct StatusPanel: View {
                     .font(.callout)
                 Button("下載並安裝") { model.downloadUpdate() }
                     .disabled(model.busy)
-                Text("裝好後請點「結束」，再從個人「應用程式」打開。")
+                Text("安裝時會關閉這個 App，裝好後自動重新打開。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

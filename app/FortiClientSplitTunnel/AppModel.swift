@@ -117,7 +117,7 @@ final class AppModel: ObservableObject {
             case .saved(let file):
                 AppLog.event("已下載 \(file.path)")
                 NSWorkspace.shared.open(file)
-                lastAction = "已打開 \(offer.version) 的安裝程式。裝好後請點「結束」，再從個人「應用程式」打開。"
+                lastAction = "已打開 \(offer.version) 的安裝程式。安裝時會關閉這個 App，裝好後自動重新打開。"
             case .failed(let message):
                 AppLog.event("下載更新失敗\n\(message)")
                 alert = message
