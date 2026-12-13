@@ -62,9 +62,16 @@ struct SettingsView: View {
                     Button("儲存") { model.saveDraft() }
                         .keyboardShortcut(.defaultAction)
                     Spacer()
-                    Text("版本 \(AppVersion.display)")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("版本 \(AppVersion.display)")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                        if let offer = model.updateOffer {
+                            Text("有新版本 \(offer.version)，請從選單列下載。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Button("卸載") { model.uninstall() }
                     .foregroundStyle(.red)

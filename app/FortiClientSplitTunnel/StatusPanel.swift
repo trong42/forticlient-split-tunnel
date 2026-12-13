@@ -92,6 +92,8 @@ struct StatusPanel: View {
 
                 actionButtons
 
+                updateSection
+
                 HStack {
                     Button("設定") { model.openSettings() }
                     Button("關於") { AppDelegate.shared?.showAbout(nil) }
@@ -110,6 +112,26 @@ struct StatusPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: 360, height: 540)
+    }
+
+    @ViewBuilder
+    private var updateSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let offer = model.updateOffer {
+                Text("有新版本 \(offer.version)")
+                    .font(.callout)
+                Button("下載並安裝") { model.downloadUpdate() }
+                    .disabled(model.busy)
+                Text("裝好後請點「結束」，再從個人「應用程式」打開。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button(model.updateChecking ? "正在檢查更新…" : "檢查更新") {
+                model.checkForUpdate(interactive: true)
+            }
+            .disabled(model.updateChecking || model.busy)
+            .font(.callout)
+        }
     }
 
     @ViewBuilder

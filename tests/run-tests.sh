@@ -22,6 +22,8 @@ if bump_semver 0.1.0 nope >/dev/null 2>&1; then fail "bad bump kind should fail"
 bash -n "$SPLIT"
 bash -n "$ROOT/scripts/vpn-diagnose.sh"
 bash -n "$ROOT/scripts/build-app.sh"
+bash -n "$ROOT/scripts/publish-release.sh"
+grep -q 'gh release create' "$ROOT/scripts/publish-release.sh" || fail "publish must create a GitHub release"
 grep -q '將版本進到 ${NEW_VERSION}' "$ROOT/scripts/build-app.sh" || fail "version commit message must brace NEW_VERSION"
 grep -q -- '--install-location Applications' "$ROOT/scripts/build-pkg.sh" || fail "pkg must install into the user Applications folder"
 grep -q 'enable_currentUserHome="true"' "$ROOT/scripts/build-pkg.sh" || fail "pkg must enable the current user home"
@@ -56,6 +58,7 @@ xcrun swiftc \
   "$ROOT/app/FortiClientSplitTunnel/Shell.swift" \
   "$ROOT/app/FortiClientSplitTunnel/PrivilegeRunner.swift" \
   "$ROOT/app/FortiClientSplitTunnel/UninstallPlan.swift" \
+  "$ROOT/app/FortiClientSplitTunnel/UpdateCheck.swift" \
   "$ROOT/app/FortiClientSplitTunnel/RouteMonitor.swift" \
   "$ROOT/tests/LogicTests.swift"
 "$BIN"

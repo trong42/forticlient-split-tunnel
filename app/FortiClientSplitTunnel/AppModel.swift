@@ -34,6 +34,8 @@ final class AppModel: ObservableObject {
     @Published var draftPin = true
     @Published var draftLaunch = true
     @Published var formError: String?
+    @Published var updateOffer: UpdateOffer?
+    @Published var updateChecking = false
 
     var openSettings: () -> Void = {}
 
@@ -73,6 +75,54 @@ final class AppModel: ObservableObject {
         self.timer = timer
         pollRoutes(health: .now)
         writeStatus()
+        if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
+            checkForUpdate(interactive: false)
+        }
+    }
+
+    /// 對 GitHub Releases 的最新版。啟動時失敗只寫 log；手動檢查才顯示錯誤。
+    func checkForUpdate(interactive: Bool) {
+        guard !updateChecking else { return }
+        updateChecking = true
+        let current = AppVersion.marketing
+        Task {
+            let result = await UpdateClient.lookup(current: current)
+            updateChecking = false
+            switch result {
+            case .offer(let offer):
+                updateOffer = offer
+                AppLog.event("有新版本 \(offer.version)")
+                if interactive { lastAction = "有新版本 \(offer.version)。" }
+            case .upToDate:
+                updateOffer = nil
+                AppLog.event("沒有較新的版本")
+                if interactive { lastAction = "目前已是最新版本。" }
+            case .failed(let message):
+                AppLog.event("檢查更新失敗\n\(message)")
+                if interactive { alert = message }
+            }
+        }
+    }
+
+    func downloadUpdate() {
+        guard let offer = updateOffer, !busy else { return }
+        busy = true
+        busyText = "正在下載 \(offer.version)…"
+        alert = nil
+        let packageURL = offer.packageURL
+        Task {
+            let result = await UpdateClient.download(packageURL)
+            busy = false
+            switch result {
+            case .saved(let file):
+                AppLog.event("已下載 \(file.path)")
+                NSWorkspace.shared.open(file)
+                lastAction = "已打開 \(offer.version) 的安裝程式。裝好後請點「結束」，再從個人「應用程式」打開。"
+            case .failed(let message):
+                AppLog.event("下載更新失敗\n\(message)")
+                alert = message
+            }
+        }
     }
 
     func stop() {

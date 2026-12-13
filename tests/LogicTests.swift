@@ -8,6 +8,7 @@ enum LogicTests {
         testRouteParsing()
         testSplitDecision()
         testUninstallPlan()
+        testUpdateCatalog()
         print("logic tests passed")
     }
 
@@ -154,6 +155,32 @@ enum LogicTests {
         let parsed = Shell.run("/bin/bash", ["-n", url.path])
         try? FileManager.default.removeItem(at: url)
         expect(parsed.0 == 0, "uninstall shell parses: \(parsed.2)")
+    }
+
+    static func testUpdateCatalog() {
+        expect(SemVer.parse("v0.1.9")! < SemVer.parse("0.2.0")!, "minor beats patch")
+        expect(SemVer.parse("0.1.3") == SemVer.parse("v0.1.3"), "tag prefix does not change the version")
+        expect(SemVer.parse("1.0") == nil, "two components are not a release version")
+
+        let newer = Data("""
+        {"tag_name":"v0.1.4","html_url":"https://github.com/trong42/forticlient-split-tunnel/releases/tag/v0.1.4","assets":[
+          {"name":"notes.txt","browser_download_url":"https://example.test/notes.txt"},
+          {"name":"FortiClientSplitTunnel-0.1.4.pkg","browser_download_url":"https://github.com/trong42/forticlient-split-tunnel/releases/download/v0.1.4/FortiClientSplitTunnel-0.1.4.pkg"},
+          {"name":"other.pkg","browser_download_url":"https://example.test/other.pkg"}
+        ]}
+        """.utf8)
+        guard case .offer(let offer) = UpdateCatalog.read(json: newer, current: "0.1.3") else {
+            fail("newer release should be offered")
+        }
+        expect(offer.version == "0.1.4", "offer uses the release version")
+        expect(offer.packageURL.lastPathComponent == "FortiClientSplitTunnel-0.1.4.pkg", "offer prefers the matching pkg")
+
+        expect(UpdateCatalog.read(json: newer, current: "0.1.4") == .notNewer, "same version is not an update")
+        expect(UpdateCatalog.read(json: newer, current: "0.2.0") == .notNewer, "older release is not an update")
+
+        let bare = Data(#"{"tag_name":"v0.9.0","assets":[]}"#.utf8)
+        expect(UpdateCatalog.read(json: bare, current: "0.1.3") == .unreadable, "a release without a pkg is not installable")
+        expect(UpdateCatalog.read(json: Data("{}".utf8), current: "0.1.3") == .unreadable, "missing tag is unreadable")
     }
 
     static func expect(_ condition: Bool, _ message: String) {

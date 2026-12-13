@@ -49,28 +49,32 @@
    open build/FortiClientSplitTunnel.app
    ```
 
-4. **確認沒問題後才進版。** 進版前工作區必須是乾淨的，所以功能變更要先 commit。然後：
+4. **先 commit 功能變更。** 進版要求工作區是乾淨的，而且進版那一個 commit 只會包含 `version.env`。
+
+5. **進版。** `patch` 會把 `0.1.0` 進成 `0.1.1`。較大的改動改用 `--bump minor`（`0.2.0`）或 `--bump major`（`1.0.0`）。這一步會更新 `version.env`、commit、打上 `vX.Y.Z` tag，並再建一次 App。它不會 push。
 
    ```bash
    ./scripts/build-app.sh --bump patch
    ```
 
-   `patch` 會把 `0.1.0` 進成 `0.1.1`。較大的改動改用 `--bump minor`（`0.2.0`）或 `--bump major`（`1.0.0`）。這一步會更新 `version.env`、commit、打上 `vX.Y.Z` tag，並再建一次 App。它不會 push。
-
-5. **用新版本做安裝檔**，再雙擊安裝。安裝程式會把 App 放到目前使用者的「應用程式」資料夾（`~/Applications`），這一步不用管理員密碼。若以前裝在系統的 `/Applications`，新安裝檔不會蓋掉它，請先從舊 App 卸載。
+6. **用新版本做安裝檔。** 安裝程式會把 App 放到目前使用者的「應用程式」資料夾（`~/Applications`），這一步不用管理員密碼。若以前裝在系統的 `/Applications`，新安裝檔不會蓋掉它，請先從舊 App 卸載。檔名裡的版號跟 `version.env` 一樣。`build-pkg.sh` 不會再進版。
 
    ```bash
    ./scripts/build-pkg.sh
-   open build/FortiClientSplitTunnel-0.1.1.pkg
+   open "build/FortiClientSplitTunnel-$(sed -n 's/^VERSION=//p' version.env).pkg"
    ```
 
-   檔名裡的版號跟 `version.env` 一樣。`build-pkg.sh` 不會再進版。
-
-6. **要送到 GitHub 時**，連 tag 一起推：
+7. **確認 GitHub CLI。** 這台機器只要做一次。沒有 `gh` 就安裝，還沒登入就登入：
 
    ```bash
-   git push
-   git push --tags
+   command -v gh || brew install gh
+   gh auth status || gh auth login
+   ```
+
+8. **推上 GitHub 並發佈 Release。** `publish-release.sh` 會 push 目前的 commit 和 `vX.Y.Z` tag，再把 `.pkg` 掛到該 tag 的 Release。已安裝的 App 啟動時會讀 `releases/latest`；有較新的安裝檔時，選單列出現「下載並安裝」。它只打開安裝程式，不會自己換掉正在跑的程式。裝好後要點「結束」，再從個人「應用程式」打開。帶有檢查功能的那一版不會提示自己，從下一個 Release 起才會出現更新。
+
+   ```bash
+   ./scripts/publish-release.sh
    ```
 
 `build/` 裡的 App 和 `.pkg` 不會進 git。安裝檔沒有 Developer ID，也沒有公證。在這台 Mac 上可以直接雙擊。拿到別台 Apple silicon、macOS 14 以上的 Mac 時，系統會擋下未驗證的開發者；到「系統設定 > 隱私權與安全性」允許之後才能安裝。Intel Mac 與 macOS 13 以前無法使用。
@@ -86,6 +90,7 @@
 | `app/FortiClientSplitTunnel/` | Menu bar App 原始碼 |
 | `scripts/build-app.sh` | 編譯並 ad-hoc 簽章 |
 | `scripts/build-pkg.sh` | 做成雙擊安裝的 `.pkg` |
+| `scripts/publish-release.sh` | 把 tag 和 `.pkg` 發到 GitHub Release |
 | `scripts/forticlient-split-tunnel.sh` | 分流開關：`on` / `off` / `status` / `watch` / `show-config` |
 | `scripts/vpn-diagnose.sh` | 離線診斷，結果寫進 `logs/` |
 | `logs/app/` | App 狀態（`status.txt`）與操作紀錄（`events.log`） |
