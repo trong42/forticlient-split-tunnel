@@ -2,9 +2,11 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private let nav = SettingsNavState()
+    private weak var currentModel: AppModel?
+    private var bypassUnsavedGuard = false
 
     private init() {
         let window = NSWindow(
@@ -24,6 +26,7 @@ final class SettingsWindowController: NSWindowController {
         }
         window.setFrameAutosaveName("FortiClientSplitTunnelSettingsWindow")
         super.init(window: window)
+        window.delegate = self
     }
 
     @available(*, unavailable)
@@ -36,7 +39,10 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func show(model: AppModel, category: SettingsCategory = .general) {
-        model.beginEditing()
+        currentModel = model
+        if window?.isVisible != true {
+            model.beginEditing()
+        }
         nav.navigate(to: category)
         let savedSize = window?.frame.size
         let view = SettingsView(model: model, nav: nav)
@@ -50,6 +56,41 @@ final class SettingsWindowController: NSWindowController {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    func requestClose() {
+        guard let window else { return }
+        if windowShouldClose(window) {
+            bypassUnsavedGuard = true
+            window.close()
+            bypassUnsavedGuard = false
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if bypassUnsavedGuard { return true }
+        guard let model = currentModel, model.hasUnsavedChanges else { return true }
+
+        NSApp.activate()
+        let dialog = NSAlert()
+        dialog.alertStyle = .warning
+        dialog.messageText = "尚有未儲存的設定變更"
+        dialog.informativeText = "關閉前要先儲存變更嗎？"
+        dialog.addButton(withTitle: "儲存並關閉")
+        dialog.addButton(withTitle: "放棄變更")
+        dialog.addButton(withTitle: "繼續編輯")
+        dialog.buttons[1].hasDestructiveAction = true
+
+        switch dialog.runModal() {
+        case .alertFirstButtonReturn:
+            model.saveDraft()
+            return model.formError == nil
+        case .alertSecondButtonReturn:
+            model.discardDraft()
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
@@ -59,6 +100,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case testTargets
     case permissions
     case shortcuts
+    case stats
     case diagnostics
     case about
 
@@ -70,7 +112,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
             return "基本功能"
         case .splitNetwork, .testTargets, .permissions:
             return "網路與權限"
-        case .shortcuts, .diagnostics, .about:
+        case .shortcuts, .stats, .diagnostics, .about:
             return "App"
         }
     }
@@ -83,6 +125,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .testTargets: return "連線測試"
         case .permissions: return "管理員權限"
         case .shortcuts: return "鍵盤快速鍵"
+        case .stats: return "統計"
         case .diagnostics: return "診斷與 Log"
         case .about: return "關於"
         }
@@ -96,6 +139,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .testTargets: return "checkmark.shield"
         case .permissions: return "lock.shield"
         case .shortcuts: return "command"
+        case .stats: return "chart.bar"
         case .diagnostics: return "stethoscope"
         case .about: return "info.circle"
         }
@@ -109,6 +153,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .testTargets: return Color(red: 0.22, green: 0.78, blue: 0.36)
         case .permissions: return Color(red: 0.56, green: 0.44, blue: 1.0)
         case .shortcuts: return Color(red: 0.96, green: 0.38, blue: 0.62)
+        case .stats: return Color(red: 0.18, green: 0.76, blue: 0.48)
         case .diagnostics: return Color(red: 0.32, green: 0.68, blue: 1.0)
         case .about: return Color(red: 0.58, green: 0.62, blue: 0.70)
         }
@@ -122,6 +167,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .testTargets: return "測試 目標 IP port TCP ping 頻率 間隔 檢查"
         case .permissions: return "權限 密碼 root sudo 免密碼"
         case .shortcuts: return "快速鍵 快捷鍵 熱鍵 鍵盤 hotkey"
+        case .stats: return "統計 流量 SQLite 保留 天數 資料庫 清除"
         case .diagnostics: return "診斷 Log 紀錄 資料夾 除錯"
         case .about: return "關於 版本 卸載 移除 GitHub 作者"
         }
@@ -316,6 +362,8 @@ struct SettingsView: View {
                         permissionsPane
                     case .shortcuts:
                         shortcutsPane
+                    case .stats:
+                        statsPane
                     case .diagnostics:
                         diagnosticsPane
                     case .about:
@@ -687,6 +735,80 @@ struct SettingsView: View {
         .padding(14)
     }
 
+    private var statsPane: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            settingsCard {
+                toggleRow(
+                    symbol: "chart.bar.fill",
+                    color: .green,
+                    title: "記錄 VPN 連線統計",
+                    subtitle: "自動記錄每次 VPN 上線時間、下線時間與分流運作比例。",
+                    isOn: $model.draftStatsEnabled
+                )
+                Divider().opacity(0.35).padding(.leading, 38)
+                toggleRow(
+                    symbol: "arrow.up.arrow.down.circle",
+                    color: .blue,
+                    title: "記錄介面流量（VPN / 本機）",
+                    subtitle: "連線期間統計 utun 與實體網卡的上下行位元組數。",
+                    isOn: $model.draftStatsTraffic
+                )
+                .disabled(!model.draftStatsEnabled)
+                Divider().opacity(0.35).padding(.leading, 38)
+                pickerRow(
+                    symbol: "calendar.badge.clock",
+                    color: .teal,
+                    title: "資料保留期間",
+                    subtitle: "自動清理超過期限的歷史紀錄，避免資料庫累積過大。",
+                    selection: $model.draftStatsRetention
+                ) {
+                    ForEach(StatsRetention.allCases) { retention in
+                        Text(retention.title).tag(retention)
+                    }
+                }
+            }
+
+            settingsCard {
+                actionRow(
+                    symbol: "cylinder.split.1x2",
+                    color: .cyan,
+                    title: "打開統計資料庫位置",
+                    subtitle: model.statsStore.dbURL.path,
+                    buttonTitle: "在 Finder 顯示",
+                    disabled: false
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([model.statsStore.dbURL])
+                }
+                Divider().opacity(0.35).padding(.leading, 38)
+                actionRow(
+                    symbol: "trash",
+                    color: .red,
+                    title: "清除所有統計紀錄",
+                    subtitle: "刪除目前儲存的所有歷史 VPN 連線時長與流量統計。",
+                    buttonTitle: "清除紀錄…",
+                    destructive: true,
+                    disabled: false
+                ) {
+                    confirmClearStats()
+                }
+            }
+        }
+    }
+
+    private func confirmClearStats() {
+        NSApp.activate()
+        let dialog = NSAlert()
+        dialog.alertStyle = .warning
+        dialog.messageText = "要清除所有統計紀錄嗎？"
+        dialog.informativeText = "這會刪除歷史的 VPN 連線時長與流量統計，無法復原。"
+        dialog.addButton(withTitle: "清除")
+        dialog.addButton(withTitle: "取消")
+        dialog.buttons.first?.hasDestructiveAction = true
+        if dialog.runModal() == .alertFirstButtonReturn {
+            model.clearStats()
+        }
+    }
+
     private var diagnosticsPane: some View {
         VStack(alignment: .leading, spacing: 14) {
             settingsCard {
@@ -906,17 +1028,32 @@ struct SettingsView: View {
     // MARK: - Bottom Bar
 
     private var bottomBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if let formError = model.formError {
                 Text(formError)
                     .font(.callout)
                     .foregroundStyle(.red)
+            } else if model.hasUnsavedChanges {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text("尚有未儲存的變更")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             } else {
                 Text("版本 \(AppVersion.display)")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
             Spacer()
+            Button("關閉") {
+                SettingsWindowController.shared.requestClose()
+            }
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
+
             Button("儲存設定") {
                 model.saveDraft()
             }

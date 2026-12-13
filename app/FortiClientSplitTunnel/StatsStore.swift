@@ -278,6 +278,31 @@ final class StatsStore: @unchecked Sendable {
         }
     }
 
+    func pruneOlderThan(days: Int, now: Date = Date()) {
+        guard days > 0 else { return }
+        let cutoff = now.addingTimeInterval(-TimeInterval(days) * 86400).timeIntervalSince1970
+        queue.sync {
+            guard let db else { return }
+            let deleteSegments = """
+            DELETE FROM split_segments
+            WHERE session_id IN (SELECT id FROM vpn_sessions WHERE is_active = 0 AND ended_at < ?);
+            """
+            var segStmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, deleteSegments, -1, &segStmt, nil) == SQLITE_OK {
+                sqlite3_bind_double(segStmt, 1, cutoff)
+                sqlite3_step(segStmt)
+                sqlite3_finalize(segStmt)
+            }
+            let deleteSessions = "DELETE FROM vpn_sessions WHERE is_active = 0 AND ended_at < ?;"
+            var sessStmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, deleteSessions, -1, &sessStmt, nil) == SQLITE_OK {
+                sqlite3_bind_double(sessStmt, 1, cutoff)
+                sqlite3_step(sessStmt)
+                sqlite3_finalize(sessStmt)
+            }
+        }
+    }
+
     func loadReport(start: Date, end: Date, title: String, calendar: Calendar = .current) -> StatsReport {
         queue.sync {
             guard db != nil, end >= start else {
@@ -491,6 +516,7 @@ final class StatsTracker {
         vpnInterface: String?,
         localInterface: String?,
         isSplit: Bool,
+        trackTraffic: Bool = true,
         now: Date = Date()
     ) -> Bool {
         guard vpnUp, let vpnIface = vpnInterface, !vpnIface.isEmpty else {
@@ -505,15 +531,15 @@ final class StatsTracker {
             sessionId = store.startSession(at: now, vpnInterface: vpnIface, localInterface: localInterface)
             trackedVpnIface = vpnIface
             trackedLocalIface = localInterface
-            lastVpnBytes = NetTraffic.bytes(for: vpnIface)
-            lastLocalBytes = localInterface.flatMap { NetTraffic.bytes(for: $0) }
+            lastVpnBytes = trackTraffic ? NetTraffic.bytes(for: vpnIface) : nil
+            lastLocalBytes = trackTraffic ? localInterface.flatMap { NetTraffic.bytes(for: $0) } : nil
             accVpnRx = 0
             accVpnTx = 0
             accLocalRx = 0
             accLocalTx = 0
             lastFlush = now
             changed = true
-        } else {
+        } else if trackTraffic {
             let curVpn = NetTraffic.bytes(for: vpnIface)
             let dVpn = NetTraffic.delta(previous: lastVpnBytes, current: curVpn)
             accVpnRx &+= dVpn.rx

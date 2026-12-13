@@ -40,6 +40,24 @@ enum UpdateFrequency: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum StatsRetention: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case days30 = 30
+    case days90 = 90
+    case days365 = 365
+    case forever = 0
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .days30: return "保留 30 天"
+        case .days90: return "保留 90 天"
+        case .days365: return "保留 1 年"
+        case .forever: return "永久保存"
+        }
+    }
+}
+
 struct HotKeyBinding: Codable, Equatable, Sendable {
     var enabled: Bool
     var keyCode: UInt32
@@ -64,6 +82,9 @@ struct AppConfig: Codable, Equatable, Sendable {
     var restoreOnQuit: Bool = true
     var toggleSplitHotKey: HotKeyBinding = .defaultToggleSplit
     var togglePopoverHotKey: HotKeyBinding = .defaultTogglePopover
+    var statsEnabled: Bool = true
+    var statsTrafficEnabled: Bool = true
+    var statsRetention: StatsRetention = .forever
 
     static let `default` = AppConfig(
         internalCidrs: ["10.0.0.0/8", "172.16.0.0/12", "192.168.10.0/24", "192.168.17.0/24"],
@@ -107,7 +128,10 @@ struct ConfigStore {
                 healthIntervalSeconds: [15, 30, 60].contains(file.healthIntervalSeconds ?? 30) ? (file.healthIntervalSeconds ?? 30) : 30,
                 restoreOnQuit: file.restoreOnQuit ?? true,
                 toggleSplitHotKey: file.toggleSplitHotKey ?? .defaultToggleSplit,
-                togglePopoverHotKey: file.togglePopoverHotKey ?? .defaultTogglePopover
+                togglePopoverHotKey: file.togglePopoverHotKey ?? .defaultTogglePopover,
+                statsEnabled: file.statsEnabled ?? true,
+                statsTrafficEnabled: file.statsTrafficEnabled ?? true,
+                statsRetention: file.statsRetention ?? .forever
             )
             switch ConfigText.parseCIDRs(config.internalCidrs.joined(separator: "\n")) {
             case .failure(let issue):
@@ -159,6 +183,9 @@ private struct FileConfig: Codable {
     var restoreOnQuit: Bool?
     var toggleSplitHotKey: HotKeyBinding?
     var togglePopoverHotKey: HotKeyBinding?
+    var statsEnabled: Bool?
+    var statsTrafficEnabled: Bool?
+    var statsRetention: StatsRetention?
 }
 
 private struct DesiredFile: Codable {

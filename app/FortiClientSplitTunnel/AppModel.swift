@@ -42,6 +42,9 @@ final class AppModel: ObservableObject {
     @Published var draftRestoreOnQuit = true
     @Published var draftToggleSplitHotKey = HotKeyBinding.defaultToggleSplit
     @Published var draftTogglePopoverHotKey = HotKeyBinding.defaultTogglePopover
+    @Published var draftStatsEnabled = true
+    @Published var draftStatsTraffic = true
+    @Published var draftStatsRetention: StatsRetention = .forever
     @Published var passwordlessEnabled = false
     @Published var passwordlessMessage = ""
     @Published var statsSummary = StatsSummary.empty
@@ -97,6 +100,7 @@ final class AppModel: ObservableObject {
         pollRoutes(health: .now)
         writeStatus()
         refreshPasswordlessStatus()
+        pruneStatsIfNeeded()
         refreshStats()
         setupHotKeys()
         onAppearanceChanged?(config.appearance)
@@ -313,7 +317,40 @@ final class AppModel: ObservableObject {
             togglePopover: newConfig.togglePopoverHotKey
         )
         onAppearanceChanged?(newConfig.appearance)
+        pruneStatsIfNeeded()
         pollRoutes(health: .now)
+    }
+
+    var hasUnsavedChanges: Bool {
+        let normCIDRs = draftCIDRs
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let normTargets = draftTargets
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return normCIDRs != config.internalCidrs
+            || normTargets != config.targets
+            || draftPin != config.pinVpnDns
+            || draftLaunch != config.launchAtLogin
+            || draftAsk != config.askOnVpnConnect
+            || draftWarnDisconnect != config.warnOnVpnDisconnect
+            || draftAppearance != config.appearance
+            || draftUpdateFrequency != config.updateFrequency
+            || draftPollInterval != config.pollIntervalSeconds
+            || draftHealthInterval != config.healthIntervalSeconds
+            || draftRestoreOnQuit != config.restoreOnQuit
+            || draftToggleSplitHotKey != config.toggleSplitHotKey
+            || draftTogglePopoverHotKey != config.togglePopoverHotKey
+            || draftStatsEnabled != config.statsEnabled
+            || draftStatsTraffic != config.statsTrafficEnabled
+            || draftStatsRetention != config.statsRetention
+    }
+
+    func discardDraft() {
+        beginEditing()
+        onAppearanceChanged?(config.appearance)
     }
 
     func beginEditing() {
@@ -330,6 +367,9 @@ final class AppModel: ObservableObject {
         draftRestoreOnQuit = config.restoreOnQuit
         draftToggleSplitHotKey = config.toggleSplitHotKey
         draftTogglePopoverHotKey = config.togglePopoverHotKey
+        draftStatsEnabled = config.statsEnabled
+        draftStatsTraffic = config.statsTrafficEnabled
+        draftStatsRetention = config.statsRetention
         refreshPasswordlessStatus()
         formError = nil
     }
@@ -393,7 +433,10 @@ final class AppModel: ObservableObject {
             healthIntervalSeconds: draftHealthInterval,
             restoreOnQuit: draftRestoreOnQuit,
             toggleSplitHotKey: draftToggleSplitHotKey,
-            togglePopoverHotKey: draftTogglePopoverHotKey
+            togglePopoverHotKey: draftTogglePopoverHotKey,
+            statsEnabled: draftStatsEnabled,
+            statsTrafficEnabled: draftStatsTraffic,
+            statsRetention: draftStatsRetention
         ))
     }
 
@@ -669,6 +712,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func pruneStatsIfNeeded() {
+        let days = config.statsRetention.rawValue
+        guard days > 0 else { return }
+        let store = self.statsStore
+        Task {
+            await Task.detached(priority: .utility) {
+                store.pruneOlderThan(days: days)
+            }.value
+            refreshStats()
+        }
+    }
+
     private func recordStats(for snap: RouteSnapshot) {
         let now = Date()
         let isSplit = snap.splitApplied(config: config)
@@ -683,12 +738,19 @@ final class AppModel: ObservableObject {
             vpnConnectedAt = nil
             splitStartedAt = nil
         }
+        guard config.statsEnabled else {
+            if statsTracker.finishSession(at: now) {
+                refreshStats()
+            }
+            return
+        }
         let localIface = snap.defaultInterface.flatMap { NetParse.isPhysical($0) ? $0 : nil }
         let changed = statsTracker.record(
             vpnUp: snap.vpnUp,
             vpnInterface: snap.vpnInterface,
             localInterface: localIface,
             isSplit: isSplit,
+            trackTraffic: config.statsTrafficEnabled,
             now: now
         )
         if changed {

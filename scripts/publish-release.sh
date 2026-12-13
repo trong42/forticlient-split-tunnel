@@ -22,9 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-設定視窗工具列新增「顯示／隱藏側邊欄」與「上一頁／下一頁」瀏覽導覽按鈕。
-設定視窗自動記憶手動調整過的大小與位置。
-統一「關於」分頁內的四個快捷按鈕樣式（打開設定檔、打開 Log 資料夾、GitHub 專案、版本更新紀錄）。"
+設定視窗右下角新增「關閉」按鈕（支援 Esc），並加入未儲存變更防呆：未存檔關閉時會提示儲存並關閉、放棄變更或繼續編輯。
+設定視窗新增「統計」分類：可開關連線統計與介面流量統計、設定資料保留期間（30 天 / 90 天 / 1 年 / 永久），並支援開啟資料庫位置與清除紀錄。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
