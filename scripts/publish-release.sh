@@ -22,6 +22,7 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
+選單列面板改成圖示分頁：概覽、路由、檢查、設定。
 安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。改路由時 App 會另外詢問。
 若選單列已開著舊版，安裝時會先關掉它，裝好後自動打開。"
 
