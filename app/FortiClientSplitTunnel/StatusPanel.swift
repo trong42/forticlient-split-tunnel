@@ -27,101 +27,89 @@ enum PanelSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var accent: Color {
+    var underline: NSColor {
         switch self {
-        case .overview: return Color(nsColor: StatusIcon.vpnColor)
-        case .routes: return Color(nsColor: StatusIcon.homeColor)
-        case .health: return Color(nsColor: StatusIcon.color(for: .healthy))
-        case .settings: return Color(nsColor: StatusIcon.color(for: .fullTunnel))
+        case .overview: return StatusIcon.vpnColor
+        case .routes: return StatusIcon.homeColor
+        case .health: return StatusIcon.color(for: .healthy)
+        case .settings: return StatusIcon.color(for: .fullTunnel)
         }
     }
 }
 
-struct StatusPanel: View {
-    @ObservedObject var model: AppModel
+/// 分頁不放在 AppModel 上。切換時只重畫中間內容，不連選單列圖示和底部列一起更新。
+@MainActor
+final class PanelNavigation: ObservableObject {
+    @Published var section: PanelSection = .overview
+    var settingsMounted = false
+    var didPrepareSettings = false
+}
 
-    private let accent = Color(red: 0.0, green: 0.48, blue: 1)
+struct StatusPanel: View {
+    var model: AppModel
+    var navigation: PanelNavigation
 
     var body: some View {
         VStack(spacing: 0) {
-            sectionTabs
+            SectionTabBar(model: model, navigation: navigation)
             Divider().opacity(0.6)
-            ScrollView {
-                sectionContent
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            SectionPages(model: model, navigation: navigation)
             Divider().opacity(0.6)
-            commandRows
+            CommandFooter(model: model)
             quitButton
         }
         .frame(width: 340, height: 560)
-        .onAppear { model.beginEditing() }
-        .onChange(of: model.panelSection) { _, newValue in
-            guard newValue == .settings else { return }
-            if !settingsDirty { model.beginEditing() }
-        }
     }
 
-    private var settingsDirty: Bool {
-        model.draftCIDRs != ConfigText.format(model.config.internalCidrs)
-            || model.draftTargets != ConfigText.format(model.config.targets)
-            || model.draftPin != model.config.pinVpnDns
-            || model.draftLaunch != model.config.launchAtLogin
-            || model.formError != nil
-    }
-
-    private var sectionTabs: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 6) {
-            ForEach(PanelSection.allCases) { item in
-                sectionTab(item)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-    }
-
-    private func sectionTab(_ item: PanelSection) -> some View {
-        let selected = model.panelSection == item
-        return Button {
-            model.panelSection = item
+    private var quitButton: some View {
+        Button {
+            NSApp.terminate(nil)
         } label: {
-            VStack(spacing: 4) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(height: 20)
-                Text(item.title)
-                    .font(.system(size: 10))
-                    .lineLimit(1)
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(selected ? Color.clear : item.accent)
-                    .frame(width: 26, height: 2)
+            HStack {
+                Text("結束")
+                Spacer()
+                Text("⌘Q")
             }
-            .foregroundStyle(selected ? Color.white : Color.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? accent : Color.clear)
-            )
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color(red: 0.0, green: 0.48, blue: 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .keyboardShortcut("q", modifiers: .command)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
     }
+}
 
-    @ViewBuilder
-    private var sectionContent: some View {
-        switch model.panelSection {
-        case .overview:
-            overview
-        case .routes:
-            routes
-        case .health:
-            health
-        case .settings:
-            SettingsView(model: model)
+private struct SectionPages: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var navigation: PanelNavigation
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if navigation.section != .settings {
+                    switch navigation.section {
+                    case .overview:
+                        overview
+                    case .routes:
+                        routes
+                    case .health:
+                        health
+                    case .settings:
+                        EmptyView()
+                    }
+                }
+                if navigation.settingsMounted {
+                    SettingsHost(model: model, visible: navigation.section == .settings)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .transaction { $0.disablesAnimations = true }
     }
 
     private var overview: some View {
@@ -291,39 +279,6 @@ struct StatusPanel: View {
         }
     }
 
-    private var commandRows: some View {
-        VStack(spacing: 0) {
-            commandRow("立即檢查", enabled: !model.busy) { model.checkNow() }
-            commandRow("產生診斷 log", enabled: !model.busy) { model.diagnose() }
-            commandRow("打開 log") { model.openLogFolder() }
-            commandRow("關於 FortiClient 分流", trailing: AppVersion.marketing) {
-                AppDelegate.shared?.showAbout(nil)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var quitButton: some View {
-        Button {
-            NSApp.terminate(nil)
-        } label: {
-            HStack {
-                Text("結束")
-                Spacer()
-                Text("⌘Q")
-            }
-            .font(.body.weight(.medium))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut("q", modifiers: .command)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-    }
-
     private func detailRow(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
@@ -361,6 +316,210 @@ struct StatusPanel: View {
         action: @escaping () -> Void
     ) -> some View {
         MenuCommandRow(title: title, trailing: trailing, enabled: enabled, action: action)
+    }
+}
+
+private struct CommandFooter: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            row("立即檢查", enabled: !model.busy) { model.checkNow() }
+            row("產生診斷 log", enabled: !model.busy) { model.diagnose() }
+            row("打開 log") { model.openLogFolder() }
+            row("關於 FortiClient 分流", trailing: AppVersion.marketing) {
+                AppDelegate.shared?.showAbout(nil)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(
+        _ title: String,
+        trailing: String? = nil,
+        enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        MenuCommandRow(title: title, trailing: trailing, enabled: enabled, action: action)
+    }
+}
+
+private struct SectionTabBar: NSViewRepresentable {
+    var model: AppModel
+    var navigation: PanelNavigation
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(model: model, navigation: navigation)
+    }
+
+    func makeNSView(context: Context) -> TabStripView {
+        let view = TabStripView()
+        let coordinator = context.coordinator
+        view.section = navigation.section
+        view.onSelect = { [weak view] section in
+            coordinator.select(section, window: view?.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: TabStripView, context: Context) {
+        context.coordinator.model = model
+        context.coordinator.navigation = navigation
+        let coordinator = context.coordinator
+        view.onSelect = { [weak view] section in
+            coordinator.select(section, window: view?.window)
+        }
+        if view.section != navigation.section {
+            view.section = navigation.section
+            view.needsDisplay = true
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TabStripView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 340, height: 64)
+    }
+
+    final class Coordinator {
+        var model: AppModel
+        var navigation: PanelNavigation
+
+        init(model: AppModel, navigation: PanelNavigation) {
+            self.model = model
+            self.navigation = navigation
+        }
+
+        @MainActor
+        func select(_ section: PanelSection, window: NSWindow?) {
+            var firstSettings = false
+            if section == .settings {
+                firstSettings = !navigation.didPrepareSettings
+                navigation.settingsMounted = true
+                window?.makeKey()
+            }
+            if navigation.section != section {
+                navigation.section = section
+            }
+            if firstSettings {
+                navigation.didPrepareSettings = true
+                model.beginEditing()
+            }
+        }
+    }
+}
+
+private final class TabStripView: NSView {
+    var section: PanelSection = .overview
+    var onSelect: (PanelSection) -> Void = { _ in }
+    private var pressed: PanelSection?
+    private let sections = Array(PanelSection.allCases)
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: 64)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let next = section(at: event) else { return }
+        pressed = section
+        section = next
+        needsDisplay = true
+        displayIfNeeded()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let previous = pressed
+        pressed = nil
+        guard let previous else { return }
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else {
+            section = previous
+            needsDisplay = true
+            return
+        }
+        onSelect(section)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let width = bounds.width / CGFloat(sections.count)
+        for (index, item) in sections.enumerated() {
+            let cell = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: bounds.height)
+            let content = cell.insetBy(dx: 3, dy: 4)
+            let selected = item == section
+            if selected {
+                NSColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1).setFill()
+                NSBezierPath(roundedRect: content, xRadius: 10, yRadius: 10).fill()
+            }
+            let symbolRect = NSRect(x: content.midX - 9, y: content.maxY - 24, width: 18, height: 18)
+            symbol(for: item, selected: selected).draw(in: symbolRect)
+            let titleRect = NSRect(x: content.minX, y: content.minY + 8, width: content.width, height: 14)
+            title(item.title, selected: selected).draw(in: titleRect)
+            if !selected {
+                item.underline.setFill()
+                NSBezierPath(roundedRect: NSRect(x: content.midX - 13, y: content.minY + 3, width: 26, height: 2), xRadius: 1, yRadius: 1).fill()
+            }
+        }
+    }
+
+    private func section(at event: NSEvent) -> PanelSection? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point), !sections.isEmpty else { return nil }
+        let width = bounds.width / CGFloat(sections.count)
+        let index = min(sections.count - 1, max(0, Int(point.x / width)))
+        return sections[index]
+    }
+
+    private func symbol(for item: PanelSection, selected: Bool) -> NSImage {
+        let color: NSColor = selected ? .white : .secondaryLabelColor
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        return NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.title)?
+            .withSymbolConfiguration(config) ?? NSImage()
+    }
+
+    private func title(_ text: String, selected: Bool) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 10),
+            .foregroundColor: selected ? NSColor.white : NSColor.secondaryLabelColor,
+            .paragraphStyle: style,
+        ])
+    }
+}
+
+private struct SettingsHost: NSViewRepresentable {
+    var model: AppModel
+    var visible: Bool
+
+    func makeNSView(context: Context) -> NSView {
+        let host = NSHostingView(rootView: SettingsView(model: model).preferredColorScheme(.dark))
+        host.sizingOptions = [.intrinsicContentSize]
+        return host
+    }
+
+    func updateNSView(_ host: NSView, context: Context) {
+        host.isHidden = !visible
+        if visible {
+            host.layoutSubtreeIfNeeded()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 312
+        guard visible else { return CGSize(width: width, height: 0) }
+        nsView.layoutSubtreeIfNeeded()
+        let height = nsView.fittingSize.height
+        return CGSize(width: width, height: height > 1 ? height : 480)
     }
 }
 

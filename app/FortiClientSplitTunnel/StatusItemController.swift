@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class StatusItemController: NSObject {
     private let model: AppModel
+    private let navigation = PanelNavigation()
     private let item: NSStatusItem
     private let popover = NSPopover()
     private var cancellable: AnyCancellable?
@@ -18,7 +19,7 @@ final class StatusItemController: NSObject {
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(
-            rootView: StatusPanel(model: model).preferredColorScheme(.dark)
+            rootView: StatusPanel(model: model, navigation: navigation).preferredColorScheme(.dark)
         )
 
         if let button = item.button {
@@ -47,7 +48,6 @@ final class StatusItemController: NSObject {
             popover.performClose(sender)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
             model.pollRoutes(health: .ifDue)
         }
     }
