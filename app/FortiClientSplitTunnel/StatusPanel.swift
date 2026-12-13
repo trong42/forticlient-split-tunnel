@@ -41,7 +41,6 @@ enum PanelSection: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelNavigation: ObservableObject {
     @Published var section: PanelSection = .overview
-    var settingsMounted = false
     var didPrepareSettings = false
 }
 
@@ -90,20 +89,15 @@ private struct SectionPages: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if navigation.section != .settings {
-                    switch navigation.section {
-                    case .overview:
-                        overview
-                    case .routes:
-                        routes
-                    case .health:
-                        health
-                    case .settings:
-                        EmptyView()
-                    }
-                }
-                if navigation.settingsMounted {
-                    SettingsHost(model: model, visible: navigation.section == .settings)
+                switch navigation.section {
+                case .overview:
+                    overview
+                case .routes:
+                    routes
+                case .health:
+                    health
+                case .settings:
+                    SettingsView(model: model)
                 }
             }
             .padding(14)
@@ -393,7 +387,6 @@ private struct SectionTabBar: NSViewRepresentable {
             var firstSettings = false
             if section == .settings {
                 firstSettings = !navigation.didPrepareSettings
-                navigation.settingsMounted = true
                 window?.makeKey()
             }
             if navigation.section != section {
@@ -494,32 +487,6 @@ private final class TabStripView: NSView {
             .foregroundColor: selected ? NSColor.white : NSColor.secondaryLabelColor,
             .paragraphStyle: style,
         ])
-    }
-}
-
-private struct SettingsHost: NSViewRepresentable {
-    var model: AppModel
-    var visible: Bool
-
-    func makeNSView(context: Context) -> NSView {
-        let host = NSHostingView(rootView: SettingsView(model: model).preferredColorScheme(.dark))
-        host.sizingOptions = [.intrinsicContentSize]
-        return host
-    }
-
-    func updateNSView(_ host: NSView, context: Context) {
-        host.isHidden = !visible
-        if visible {
-            host.layoutSubtreeIfNeeded()
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 312
-        guard visible else { return CGSize(width: width, height: 0) }
-        nsView.layoutSubtreeIfNeeded()
-        let height = nsView.fittingSize.height
-        return CGSize(width: width, height: height > 1 ? height : 480)
     }
 }
 
