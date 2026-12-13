@@ -1,0 +1,122 @@
+import Foundation
+
+@main
+enum LogicTests {
+    static func main() {
+        testNetParse()
+        testConfigText()
+        testRouteParsing()
+        testSplitDecision()
+        print("logic tests passed")
+    }
+
+    static func testNetParse() {
+        expect(NetParse.isIPv4("192.168.0.1"), "home gateway is IPv4")
+        expect(!NetParse.isIPv4("192.168.0"), "short address is not IPv4")
+        expect(!NetParse.isIPv4("192.168.0.256"), "octet 256 is not IPv4")
+        expect(NetParse.probeAddress("192.168.10.0/24") == "192.168.10.0", "probe keeps the network address")
+        expect(NetParse.cidrContains("192.168.0.0/16", ip: "192.168.0.1"), "home LAN is inside 192.168.0.0/16")
+        expect(!NetParse.cidrContains("192.168.10.0/24", ip: "192.168.0.1"), "company /24 does not cover home")
+        expect(!NetParse.cidrContains("10.0.0.0/8", ip: "192.168.0.1"), "10/8 does not cover home")
+        expect(NetParse.isTunnel("utun8") && !NetParse.isTunnel("en8"), "utun is the tunnel")
+        expect(NetParse.isPhysical("en8") && !NetParse.isPhysical("utun8"), "en is the physical NIC")
+    }
+
+    static func testConfigText() {
+        switch ConfigText.parseCIDRs("192.168.10.0/24\n\n10.0.0.0/8") {
+        case .success(let cidrs):
+            expect(cidrs == ["192.168.10.0/24", "10.0.0.0/8"], "cidrs keep order and skip blanks")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+        if case .success = ConfigText.parseCIDRs("") { fail("empty cidr list should fail") }
+        if case .success = ConfigText.parseCIDRs("999.1.1.1/24") { fail("octet 999 should fail") }
+        if case .success = ConfigText.parseCIDRs("192.168.10.0/33") { fail("prefix 33 should fail") }
+
+        switch ConfigText.parseTargets("192.168.10.69:5938\n10.1.2.3") {
+        case .success(let targets):
+            expect(targets == ["192.168.10.69:5938", "10.1.2.3"], "targets accept host and host:port")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+        if case .success = ConfigText.parseTargets("192.168.10.69:0") { fail("port 0 should fail") }
+        if case .success = ConfigText.parseTargets("not-an-ip") { fail("hostname target should fail") }
+    }
+
+    static func testRouteParsing() {
+        let route = """
+           route to: default
+        destination: default
+            gateway: 192.168.0.1
+          interface: en8
+        """
+        let parsed = RouteMonitor.parseRouteGet(route)
+        expect(parsed.gateway == "192.168.0.1" && parsed.interface == "en8", "default route is home")
+
+        let tunnel = """
+            gateway: utun8
+          interface: utun8
+        """
+        let tunnelRoute = RouteMonitor.parseRouteGet(tunnel)
+        expect(tunnelRoute.interface == "utun8" && tunnelRoute.gateway == "utun8", "full tunnel has no gateway IP")
+
+        let table = """
+        Destination        Gateway            Flags        Netif
+        default            192.168.0.1        UGScg        en8
+        0/1                10.10.40.2         UGSc         utun3
+        """
+        expect(RouteMonitor.hasHalves(table), "0/1 is a full-tunnel route")
+        expect(!RouteMonitor.hasHalves("default            192.168.0.1        UGScg        en8\n"), "home default is not halves")
+
+        let dns = """
+        resolver #1
+          nameserver[0] : 192.168.0.250
+          nameserver[1] : 192.168.0.249
+          if_index : 29 (utun8)
+        resolver #2
+          nameserver[0] : 168.95.1.1
+          if_index : 12 (en8)
+        """
+        let servers = RouteMonitor.parseDNS(dns)
+        expect(servers.map(\.ip) == ["192.168.0.249", "192.168.0.250"], "VPN DNS is sorted and home DNS is ignored")
+        expect(servers.allSatisfy { $0.interface == "utun8" }, "VPN DNS stays on utun8")
+    }
+
+    static func testSplitDecision() {
+        let config = AppConfig(
+            internalCidrs: ["192.168.10.0/24", "10.0.0.0/8"],
+            pinVpnDns: true,
+            targets: ["192.168.10.69:5938"],
+            launchAtLogin: false
+        )
+        var split = RouteSnapshot.empty
+        split.defaultInterface = "en8"
+        split.defaultGateway = "192.168.0.1"
+        split.cidrInterfaces = ["192.168.10.0/24": "utun8", "10.0.0.0/8": "utun8"]
+        split.vpnDNS = [VPNDNS(ip: "192.168.0.250", interface: "utun8")]
+        split.hostInterfaces = ["192.168.0.250": "utun8"]
+        expect(split.vpnUp && split.splitApplied(config: config), "split is on when default is home and internal routes use utun")
+
+        var overlapped = split
+        overlapped.hostInterfaces = ["192.168.0.250": "en8"]
+        expect(!overlapped.splitApplied(config: config), "DNS that falls onto the home LAN is not split")
+
+        var full = RouteSnapshot.empty
+        full.defaultInterface = "utun8"
+        full.defaultGateway = "utun8"
+        expect(full.vpnUp && !full.splitApplied(config: config), "default on utun is still full tunnel")
+
+        var halves = split
+        halves.fullTunnelHalves = true
+        expect(!halves.splitApplied(config: config), "0/1 routes mean split is not applied")
+    }
+
+    static func expect(_ condition: Bool, _ message: String) {
+        if !condition { fail(message) }
+    }
+
+    static func fail(_ message: String) -> Never {
+        FileHandle.standardError.write(Data("FAIL \(message)\n".utf8))
+        Foundation.exit(1)
+    }
+}

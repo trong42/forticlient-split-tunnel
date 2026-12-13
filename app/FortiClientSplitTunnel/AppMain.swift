@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        installQuitMenu()
+        installAppMenu()
         statusController = StatusItemController(model: model)
         model.start()
     }
@@ -37,8 +37,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.stop()
     }
 
-    private func installQuitMenu() {
+    @objc func showAbout(_ sender: Any?) {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "FortiClient 分流",
+            .applicationVersion: AppVersion.marketing,
+            .version: AppVersion.build,
+        ])
+    }
+
+    private func installAppMenu() {
         let appMenu = NSMenu()
+        let about = NSMenuItem(title: "關於 FortiClient 分流", action: #selector(showAbout(_:)), keyEquivalent: "")
+        about.target = self
+        appMenu.addItem(about)
+        appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "結束 FortiClient 分流", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         let root = NSMenu()
         let item = NSMenuItem()

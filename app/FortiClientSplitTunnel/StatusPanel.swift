@@ -7,9 +7,12 @@ struct StatusPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.headline)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: 8) {
+                    Image(nsImage: StatusIcon.image(for: model.phase, side: 22))
+                    Text(model.headline)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if model.busy {
                     HStack(spacing: 8) {
@@ -91,6 +94,7 @@ struct StatusPanel: View {
 
                 HStack {
                     Button("設定") { model.openSettings() }
+                    Button("關於") { AppDelegate.shared?.showAbout(nil) }
                     Button("打開 log") { model.openLogFolder() }
                     Spacer()
                     Button("結束") { NSApp.terminate(nil) }

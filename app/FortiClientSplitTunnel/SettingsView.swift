@@ -62,7 +62,7 @@ struct SettingsView: View {
                     Button("儲存") { model.saveDraft() }
                         .keyboardShortcut(.defaultAction)
                     Spacer()
-                    Text("0.1.0")
+                    Text("版本 \(AppVersion.display)")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }

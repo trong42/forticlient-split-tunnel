@@ -55,9 +55,7 @@ final class StatusItemController: NSObject {
 
     private func render() {
         guard let button = item.button else { return }
-        let image = Self.dot(Self.color(for: model.phase))
-        image.isTemplate = false
-        button.image = image
+        button.image = StatusIcon.image(for: model.phase)
         button.toolTip = model.headline
         button.setAccessibilityLabel(model.headline)
     }
@@ -72,27 +70,4 @@ final class StatusItemController: NSObject {
         }
     }
 
-    private static func color(for phase: StatusPhase) -> NSColor {
-        switch phase {
-        case .vpnDown:
-            return .systemGray
-        case .fullTunnel:
-            return .systemOrange
-        case .healthy:
-            return .systemGreen
-        case .needsReapply, .checkFailed:
-            return .systemRed
-        }
-    }
-
-    private static func dot(_ color: NSColor) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            color.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 4, dy: 4)).fill()
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
 }
