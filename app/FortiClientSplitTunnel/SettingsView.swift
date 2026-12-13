@@ -9,16 +9,20 @@ final class SettingsWindowController: NSWindowController {
     private init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "設定"
+        window.toolbarStyle = .unified
         window.minSize = NSSize(width: 660, height: 500)
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)
-        window.center()
+        if !window.setFrameUsingName("FortiClientSplitTunnelSettingsWindow") {
+            window.center()
+        }
+        window.setFrameAutosaveName("FortiClientSplitTunnelSettingsWindow")
         super.init(window: window)
     }
 
@@ -33,10 +37,15 @@ final class SettingsWindowController: NSWindowController {
 
     func show(model: AppModel, category: SettingsCategory = .general) {
         model.beginEditing()
-        nav.selected = category
+        nav.navigate(to: category)
+        let savedSize = window?.frame.size
         let view = SettingsView(model: model, nav: nav)
         window?.contentViewController = NSHostingController(rootView: view)
-        window?.center()
+        if let savedSize, let window {
+            var frame = window.frame
+            frame.size = savedSize
+            window.setFrame(frame, display: false)
+        }
         NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -122,6 +131,34 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 final class SettingsNavState: ObservableObject {
     @Published var selected: SettingsCategory = .general
     @Published var query = ""
+    @Published var showSidebar = true
+    @Published private(set) var history: [SettingsCategory] = [.general]
+    @Published private(set) var historyIndex = 0
+
+    var canGoBack: Bool { historyIndex > 0 }
+    var canGoForward: Bool { historyIndex < history.count - 1 }
+
+    func navigate(to category: SettingsCategory) {
+        guard category != selected else { return }
+        if historyIndex < history.count - 1 {
+            history.removeSubrange((historyIndex + 1)...)
+        }
+        history.append(category)
+        historyIndex = history.count - 1
+        selected = category
+    }
+
+    func goBack() {
+        guard canGoBack else { return }
+        historyIndex -= 1
+        selected = history[historyIndex]
+    }
+
+    func goForward() {
+        guard canGoForward else { return }
+        historyIndex += 1
+        selected = history[historyIndex]
+    }
 }
 
 struct SettingsView: View {
@@ -140,12 +177,44 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
-            Divider().opacity(0.45)
+            if nav.showSidebar {
+                sidebar
+                    .transition(.move(edge: .leading))
+                Divider().opacity(0.45)
+            }
             detailArea
         }
         .frame(minWidth: 660, minHeight: 500)
         .background(Color(nsColor: .windowBackgroundColor))
+        .animation(.easeInOut(duration: 0.18), value: nav.showSidebar)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                HStack(spacing: 2) {
+                    Button {
+                        nav.showSidebar.toggle()
+                    } label: {
+                        Image(systemName: "sidebar.leading")
+                    }
+                    .help(nav.showSidebar ? "隱藏側邊欄" : "顯示側邊欄")
+
+                    Button {
+                        nav.goBack()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .disabled(!nav.canGoBack)
+                    .help("上一頁")
+
+                    Button {
+                        nav.goForward()
+                    } label: {
+                        Image(systemName: "chevron.right")
+                    }
+                    .disabled(!nav.canGoForward)
+                    .help("下一頁")
+                }
+            }
+        }
     }
 
     private var sidebar: some View {
@@ -203,7 +272,7 @@ struct SettingsView: View {
     private func sidebarRow(_ item: SettingsCategory) -> some View {
         let active = nav.selected == item
         return Button {
-            nav.selected = item
+            nav.navigate(to: item)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: item.symbol)
@@ -696,14 +765,12 @@ struct SettingsView: View {
                         Button("在 GitHub 上查看") {
                             NSWorkspace.shared.open(repoURL)
                         }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(Color(red: 0.25, green: 0.62, blue: 1.0))
+                        .buttonStyle(.bordered)
 
                         Button("版本更新紀錄") {
                             NSWorkspace.shared.open(releasesURL)
                         }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(Color(red: 0.25, green: 0.62, blue: 1.0))
+                        .buttonStyle(.bordered)
                     }
                     .padding(.top, 4)
 
