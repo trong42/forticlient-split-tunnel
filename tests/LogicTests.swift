@@ -7,6 +7,7 @@ enum LogicTests {
         testConfigText()
         testRouteParsing()
         testSplitDecision()
+        testUninstallPlan()
         print("logic tests passed")
     }
 
@@ -109,6 +110,50 @@ enum LogicTests {
         var halves = split
         halves.fullTunnelHalves = true
         expect(!halves.splitApplied(config: config), "0/1 routes mean split is not applied")
+    }
+
+    static func testUninstallPlan() {
+        let shell = UninstallPlan.shell(
+            splitScript: "/Applications/FortiClientSplitTunnel.app/Contents/Resources/forticlient-split-tunnel.sh",
+            configPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel/config.json",
+            sudoUser: "ting",
+            pid: 4242,
+            bundlePath: "/Applications/FortiClientSplitTunnel.app",
+            supportPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel",
+            libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
+        )
+        guard let shell else { fail("expected an uninstall shell") }
+        expect(shell.contains("setsid"), "cleanup detaches from the app")
+        expect(shell.contains("pkgutil --forget com.tingrong.FortiClientSplitTunnel || true"), "receipt is forgotten")
+        expect(shell.contains("FST_PID=4242"), "cleanup waits for this process")
+        expect(shell.contains("'/Applications/FortiClientSplitTunnel.app'"), "bundle path is quoted")
+        expect(!shell.contains("developer/forticlient-split-tunnel/logs"), "repo logs are not deleted")
+        expect(shell.contains("set -e\n"), "a failed route restore stops uninstall")
+
+        expect(UninstallPlan.shell(
+            splitScript: "/bin/true",
+            configPath: nil,
+            sudoUser: "ting",
+            pid: 1,
+            bundlePath: "/",
+            supportPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel",
+            libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
+        ) == nil, "refuses to delete /")
+        expect(UninstallPlan.shell(
+            splitScript: "/bin/true",
+            configPath: nil,
+            sudoUser: "ting",
+            pid: 1,
+            bundlePath: "/Applications/FortiClientSplitTunnel.app",
+            supportPath: "/tmp/FortiClientSplitTunnel",
+            libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
+        ) == nil, "refuses a support path outside Application Support")
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fst-uninstall-\(ProcessInfo.processInfo.processIdentifier).sh")
+        try? shell.write(to: url, atomically: true, encoding: .utf8)
+        let parsed = Shell.run("/bin/bash", ["-n", url.path])
+        try? FileManager.default.removeItem(at: url)
+        expect(parsed.0 == 0, "uninstall shell parses: \(parsed.2)")
     }
 
     static func expect(_ condition: Bool, _ message: String) {

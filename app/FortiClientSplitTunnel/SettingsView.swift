@@ -66,19 +66,13 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
-                Button("卸載") { model.confirmUninstall = true }
+                Button("卸載") { model.uninstall() }
                     .foregroundStyle(.red)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: 520, height: 600)
-        .confirmationDialog("要卸載 FortiClient 分流嗎？", isPresented: $model.confirmUninstall, titleVisibility: .visible) {
-            Button("卸載", role: .destructive) { model.uninstall() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("會還原路由，移出登入項目，並刪掉設定與這個 App。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。")
-        }
     }
 
     private var homeWarnings: [String] {
