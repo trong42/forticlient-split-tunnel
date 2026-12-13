@@ -15,12 +15,16 @@ final class StatusItemController: NSObject {
         item = NSStatusBar.system.statusItem(withLength: 28)
         super.init()
 
-        popover.contentSize = NSSize(width: 340, height: 560)
+        popover.contentSize = NSSize(width: 340, height: 520)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(
             rootView: StatusPanel(model: model, navigation: navigation).preferredColorScheme(.dark)
         )
+
+        navigation.onDesiredHeight = { [weak self] height in
+            self?.resizePopover(to: height)
+        }
 
         if let button = item.button {
             button.imagePosition = .imageOnly
@@ -39,9 +43,22 @@ final class StatusItemController: NSObject {
     private func showPopover() {
         guard let button = item.button, !popover.isShown else { return }
         navigation.section = .overview
+        syncMaxHeight(for: button)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate()
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    private func syncMaxHeight(for button: NSStatusBarButton) {
+        let screenHeight = button.window?.screen?.visibleFrame.height
+            ?? NSScreen.main?.visibleFrame.height
+            ?? 800
+        navigation.updateMaxScreenHeight(screenHeight)
+    }
+
+    private func resizePopover(to height: CGFloat) {
+        guard abs(popover.contentSize.height - height) > 2 else { return }
+        popover.contentSize = NSSize(width: 340, height: height)
     }
 
     private func render() {
@@ -56,6 +73,7 @@ final class StatusItemController: NSObject {
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            syncMaxHeight(for: button)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
             popover.contentViewController?.view.window?.makeKey()

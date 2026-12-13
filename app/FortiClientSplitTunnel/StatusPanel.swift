@@ -45,7 +45,46 @@ enum PanelSection: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelNavigation: ObservableObject {
     @Published var section: PanelSection = .overview
+    @Published var contentHeight: CGFloat = 300
+    @Published var maxScrollHeight: CGFloat = 520
+    var footerHeight: CGFloat = 170
+    var maxTotalHeight: CGFloat = 760
     var didPrepareSettings = false
+    var onDesiredHeight: ((CGFloat) -> Void)?
+
+    func updateMaxScreenHeight(_ visibleHeight: CGFloat) {
+        let cap = max(420, floor(visibleHeight - 48))
+        maxTotalHeight = cap
+        let newMaxScroll = max(200, cap - 66 - footerHeight)
+        if abs(newMaxScroll - maxScrollHeight) > 2 {
+            maxScrollHeight = newMaxScroll
+        }
+        notifyDesiredHeight()
+    }
+
+    func updateContentHeight(_ height: CGFloat) {
+        guard height > 10, abs(height - contentHeight) > 2 else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, abs(height - self.contentHeight) > 2 else { return }
+            self.contentHeight = height
+            self.notifyDesiredHeight()
+        }
+    }
+
+    func updateFooterHeight(_ height: CGFloat) {
+        guard height > 40, abs(height - footerHeight) > 2 else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, abs(height - self.footerHeight) > 2 else { return }
+            self.footerHeight = height
+            self.maxScrollHeight = max(200, self.maxTotalHeight - 66 - height)
+            self.notifyDesiredHeight()
+        }
+    }
+
+    private func notifyDesiredHeight() {
+        let total = min(maxTotalHeight, ceil(66 + contentHeight + footerHeight))
+        onDesiredHeight?(total)
+    }
 }
 
 struct StatusPanel: View {
@@ -58,10 +97,13 @@ struct StatusPanel: View {
             Divider().opacity(0.6)
             SectionPages(model: model, navigation: navigation)
             Divider().opacity(0.6)
-            CommandFooter(model: model)
-            quitButton
+            VStack(spacing: 0) {
+                CommandFooter(model: model)
+                quitButton
+            }
+            .background(HeightProbe { h in navigation.updateFooterHeight(h) })
         }
-        .frame(width: 340, height: 560)
+        .frame(width: 340)
     }
 
     private var quitButton: some View {
@@ -108,7 +150,9 @@ private struct SectionPages: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(HeightProbe { h in navigation.updateContentHeight(h) })
         }
+        .frame(height: min(navigation.contentHeight, navigation.maxScrollHeight))
         .transaction { $0.disablesAnimations = true }
     }
 
@@ -320,6 +364,19 @@ private struct SectionPages: View {
         action: @escaping () -> Void
     ) -> some View {
         MenuCommandRow(title: title, trailing: trailing, enabled: enabled, action: action)
+    }
+}
+
+private struct HeightProbe: View {
+    let onChange: (CGFloat) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let height = proxy.size.height
+            Color.clear
+                .onAppear { onChange(height) }
+                .onChange(of: height) { _, newValue in onChange(newValue) }
+        }
     }
 }
 

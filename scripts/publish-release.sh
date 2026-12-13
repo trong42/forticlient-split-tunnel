@@ -22,9 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-「統計」分頁新增匯出 HTML 報表功能：支援單日、每月、每年或自訂區間，含每日分流堆疊長條圖、逐筆連線與流量明細，並支援列印成 PDF。
-新增每小時自動背景檢查更新，發現新版本時會在更新按鈕自動提示。
-包含「概覽」本次連線／分流時間顯示，以及更新狀態靠右統一顯示。"
+選單列視窗改為依目前分頁內容自動調整高度：較短的分頁不再留白，只有內容接近螢幕可用高度時才啟動滾輪滾動。
+包含「統計」分頁 HTML 報表匯出、每小時自動背景檢查更新與概覽時間顯示。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
