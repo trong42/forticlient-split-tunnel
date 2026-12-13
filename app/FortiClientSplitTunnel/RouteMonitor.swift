@@ -68,7 +68,7 @@ enum RouteMonitor {
 
         var cidrInterfaces: [String: String] = [:]
         for cidr in config.internalCidrs {
-            guard let probe = NetParse.probeAddress(cidr), let iface = interface(of: probe) else { continue }
+            guard let probe = NetParse.routeProbe(cidr), let iface = interface(of: probe) else { continue }
             cidrInterfaces[cidr] = iface
         }
         var hostInterfaces: [String: String] = [:]

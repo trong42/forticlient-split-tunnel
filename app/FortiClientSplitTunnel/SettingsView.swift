@@ -66,7 +66,7 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                         if let offer = model.updateOffer {
-                            Text("有新版本 \(offer.version)，請從「概覽」下載。")
+                            Text("有新版本 \(offer.version)，請按下方的更新按鈕。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

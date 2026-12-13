@@ -50,6 +50,32 @@ enum NetParse {
         return isIPv4(address) ? address : nil
     }
 
+    /// A host inside the prefix. Looking up the network address itself is not reliable:
+    /// `route get 172.16.0.0` misses `172.16.0.0/12` and follows the default route.
+    static func routeProbe(_ cidr: String) -> String? {
+        let trimmed = cidr.trimmingCharacters(in: .whitespaces)
+        let address: String
+        let bits: Int
+        if let slash = trimmed.firstIndex(of: "/") {
+            address = String(trimmed[..<slash])
+            guard let parsed = Int(trimmed[trimmed.index(after: slash)...]), (0...32).contains(parsed) else {
+                return nil
+            }
+            bits = parsed
+        } else {
+            address = trimmed
+            bits = 32
+        }
+        guard let base = ipv4Value(address) else { return nil }
+        if bits >= 31 { return dotted(base) }
+        let mask: UInt32 = bits == 0 ? 0 : (UInt32.max << (32 - bits))
+        return dotted((base & mask) + 1)
+    }
+
+    private static func dotted(_ value: UInt32) -> String {
+        "\(value >> 24).\((value >> 16) & 255).\((value >> 8) & 255).\(value & 255)"
+    }
+
     static func isTunnel(_ interface: String) -> Bool {
         interface.hasPrefix("utun") || interface.hasPrefix("ppp") || interface.hasPrefix("ipsec")
     }

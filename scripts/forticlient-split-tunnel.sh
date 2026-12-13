@@ -437,6 +437,52 @@ cmd_on() {
   log "Verify internal: ping <internal-host>"
 }
 
+# Put general internet back on the VPN. Scoped defaults (flag I) on en* stay;
+# those only cover their own subnet. An unscoped local default is what split
+# tunnel added, and one `route delete default` can remove the wrong one.
+restore_full_tunnel() {
+  if ! vpn_iface_is_up; then
+    delete_route_quiet -net 0.0.0.0/1
+    delete_route_quiet -net 128.0.0.0/1
+    log "VPN interface is down; skipped full-tunnel restore (cleared any stale 0/1, 128/1)."
+    return 0
+  fi
+
+  if [[ "${FULL_TUNNEL_STYLE:-}" == "halves" ]]; then
+    log "Re-applying 0/1 + 128.0/1 via $VPN_GW ($VPN_IFACE)..."
+    route -n add -net 0.0.0.0/1 "$VPN_GW" >/dev/null 2>&1 \
+      || route -n change -net 0.0.0.0/1 "$VPN_GW" >/dev/null 2>&1 \
+      || die "Failed to restore 0/1 via $VPN_GW"
+    route -n add -net 128.0.0.0/1 "$VPN_GW" >/dev/null 2>&1 \
+      || route -n change -net 128.0.0.0/1 "$VPN_GW" >/dev/null 2>&1 \
+      || die "Failed to restore 128.0.0.0/1 via $VPN_GW"
+    log "Full tunnel halves restored via $VPN_GW ($VPN_IFACE)"
+    return 0
+  fi
+
+  log "Re-applying default route via $VPN_IFACE..."
+  local pass dest gw flags iface removed
+  for pass in 1 2 3 4 5; do
+    removed=0
+    while read -r dest gw flags iface _; do
+      [[ "$dest" == "default" ]] || continue
+      [[ "$flags" == *I* ]] && continue
+      [[ "$iface" == "$VPN_IFACE" ]] && continue
+      route -n delete default "$gw" >/dev/null 2>&1 || route -n delete default >/dev/null 2>&1 || true
+      removed=1
+      break
+    done < <(netstat -rn -f inet | awk 'NR>3 {print $1,$2,$3,$4}')
+    [[ "$removed" == "1" ]] || break
+  done
+  route -n add default -interface "$VPN_IFACE" >/dev/null 2>&1 \
+    || route -n change default -interface "$VPN_IFACE" >/dev/null 2>&1 \
+    || die "Failed to restore the VPN default route on $VPN_IFACE"
+  local now
+  now="$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')"
+  [[ "$now" == "$VPN_IFACE" ]] || die "Default route is still ${now:-missing}, not $VPN_IFACE"
+  log "Default route -> $VPN_IFACE"
+}
+
 cmd_off() {
   need_root
   local saved_cidrs=""
@@ -468,22 +514,7 @@ cmd_off() {
 
   clear_dns_override
 
-  # Re-add full-tunnel routes only if the VPN interface is still up
-  if vpn_iface_is_up; then
-    if [[ "${FULL_TUNNEL_STYLE:-}" == "halves" ]]; then
-      log "Re-applying 0/1 + 128.0/1 via $VPN_GW ($VPN_IFACE)..."
-      add_route_quiet -net 0.0.0.0/1 "$VPN_GW"
-      add_route_quiet -net 128.0.0.0/1 "$VPN_GW"
-    else
-      log "Re-applying default route via $VPN_IFACE..."
-      delete_route_quiet default
-      add_route_quiet default -interface "$VPN_IFACE"
-    fi
-  else
-    delete_route_quiet -net 0.0.0.0/1
-    delete_route_quiet -net 128.0.0.0/1
-    log "VPN interface is down; skipped full-tunnel restore (cleared any stale 0/1, 128/1)."
-  fi
+  restore_full_tunnel
 
   rm -f "$STATE_FILE"
   log "Split tunnel OFF (or reconnect VPN for a clean full restore)."

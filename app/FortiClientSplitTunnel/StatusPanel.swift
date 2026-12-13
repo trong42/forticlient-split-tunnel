@@ -134,7 +134,6 @@ private struct SectionPages: View {
 
             notices
             phaseActions
-            updateSection
         }
     }
 
@@ -180,8 +179,11 @@ private struct SectionPages: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("連線檢查")
                 .font(.headline)
+            actionRow(model.healthRunning ? "正在檢查連線…" : "檢查連線", enabled: !model.busy && !model.healthRunning) {
+                model.checkNow()
+            }
             if model.health == nil {
-                Text(model.healthRunning ? "檢查中…" : "尚未檢查。用下方的「立即檢查」。")
+                Text(model.healthRunning ? "檢查中…" : "尚未檢查外網、DNS 和內網目標。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else if let report = model.health {
@@ -246,29 +248,13 @@ private struct SectionPages: View {
                 actionRow("啟用分流", enabled: !model.busy) { model.enableSplit() }
             case .needsReapply:
                 actionRow("重新套用", enabled: !model.busy) { model.reapply() }
+                actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
                 actionRow("停止自動重套", enabled: !model.busy) { model.stopAutoReapply() }
             case .healthy:
                 actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
             case .checkFailed:
                 actionRow("重新套用", enabled: !model.busy) { model.reapply() }
                 actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var updateSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let offer = model.updateOffer {
-                Text("有新版本 \(offer.version)")
-                    .font(.callout)
-                actionRow("下載並安裝", enabled: !model.busy) { model.downloadUpdate() }
-                Text("安裝時會關閉這個 App，裝好後自動重新打開。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            actionRow(model.updateChecking ? "正在檢查更新…" : "檢查更新", enabled: !model.updateChecking && !model.busy) {
-                model.checkForUpdate(interactive: true)
             }
         }
     }
@@ -318,9 +304,11 @@ private struct CommandFooter: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("立即檢查", enabled: !model.busy) { model.checkNow() }
-            row("產生診斷 log", enabled: !model.busy) { model.diagnose() }
-            row("打開 log") { model.openLogFolder() }
+            row("立即檢查", enabled: !model.busy) { model.checkVPN() }
+            updateRow
+            row(model.busy && model.busyText.hasPrefix("正在產生") ? "正在產生 Log…" : "Log", enabled: !model.busy) {
+                model.diagnose()
+            }
             row("關於 FortiClient 分流", trailing: AppVersion.marketing) {
                 AppDelegate.shared?.showAbout(nil)
             }
@@ -328,13 +316,27 @@ private struct CommandFooter: View {
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder
+    private var updateRow: some View {
+        if let offer = model.updateOffer {
+            row("有更新 \(offer.version)", warning: true, enabled: !model.busy) {
+                model.downloadUpdate()
+            }
+        } else {
+            row(model.updateChecking ? "正在檢查更新…" : "檢查更新", enabled: !model.updateChecking && !model.busy) {
+                model.checkForUpdate(interactive: true)
+            }
+        }
+    }
+
     private func row(
         _ title: String,
         trailing: String? = nil,
+        warning: Bool = false,
         enabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
-        MenuCommandRow(title: title, trailing: trailing, enabled: enabled, action: action)
+        MenuCommandRow(title: title, trailing: trailing, warning: warning, enabled: enabled, action: action)
     }
 }
 
@@ -493,6 +495,7 @@ private final class TabStripView: NSView {
 private struct MenuCommandRow: NSViewRepresentable {
     var title: String
     var trailing: String?
+    var warning: Bool = false
     var enabled: Bool
     var action: () -> Void
 
@@ -510,6 +513,7 @@ private struct MenuCommandRow: NSViewRepresentable {
         context.coordinator.action = action
         view.title = title
         view.trailing = trailing
+        view.warns = warning
         view.isEnabled = enabled
         view.onClick = { context.coordinator.action() }
         view.needsDisplay = true
@@ -528,6 +532,7 @@ private struct MenuCommandRow: NSViewRepresentable {
 private final class CommandRowView: NSView {
     var title = ""
     var trailing: String?
+    var warns = false
     var isEnabled = true
     var onClick: () -> Void = {}
     private var hovered = false
@@ -564,11 +569,14 @@ private final class CommandRowView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if hovered && isEnabled {
+        if warns && isEnabled {
+            NSColor.systemOrange.withAlphaComponent(0.22).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+        } else if hovered && isEnabled {
             NSColor.white.withAlphaComponent(0.08).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
         }
-        let color: NSColor = isEnabled ? .labelColor : .disabledControlTextColor
+        let color: NSColor = !isEnabled ? .disabledControlTextColor : (warns ? .systemOrange : .labelColor)
         let text = NSAttributedString(
             string: title,
             attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: color]

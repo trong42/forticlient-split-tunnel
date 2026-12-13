@@ -135,7 +135,7 @@ final class AppModel: ObservableObject {
         return "未連線"
     }
 
-    func pollRoutes(health: HealthWhen) {
+    func pollRoutes(health: HealthWhen, noteVPN: Bool = false) {
         guard !routeInFlight else { return }
         routeInFlight = true
         let config = self.config
@@ -146,6 +146,9 @@ final class AppModel: ObservableObject {
             routeInFlight = false
             seenRoute = true
             snapshot = snap
+            if noteVPN {
+                lastAction = snap.vpnUp ? "VPN 已連線。" : "VPN 未連線。"
+            }
             recompute()
             writeStatus()
             switch health {
@@ -178,6 +181,11 @@ final class AppModel: ObservableObject {
         writeStatus()
     }
 
+    /// 只看 VPN 介面是否還在，不重跑外網、DNS 和內網目標。
+    func checkVPN() {
+        pollRoutes(health: .skip, noteVPN: true)
+    }
+
     func checkNow() {
         pollRoutes(health: .now)
     }
@@ -189,7 +197,7 @@ final class AppModel: ObservableObject {
             return
         }
         busy = true
-        busyText = "正在產生診斷 log，可能需要一分鐘…"
+        busyText = "正在產生 Log…"
         alert = nil
         let targets = config.targets.joined(separator: " ")
         let logRoot = AppLog.directory.appendingPathComponent("vpn-diag").path
@@ -214,7 +222,8 @@ final class AppModel: ObservableObject {
             switch result {
             case .success(let output):
                 AppLog.event("診斷完成\n\(output)")
-                lastAction = "診斷完成。log 在 logs/vpn-diag/。"
+                lastAction = "Log 已更新並打開。"
+                openLogFolder()
             case .failure(let error):
                 AppLog.event("診斷失敗\n\(error.logText)")
                 alert = error.message

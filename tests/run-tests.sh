@@ -20,6 +20,8 @@ if bump_semver 0.1.0 nope >/dev/null 2>&1; then fail "bad bump kind should fail"
 
 # --- split script config ---
 bash -n "$SPLIT"
+grep -q 'Default route -> $VPN_IFACE' "$SPLIT" || fail "disabling split must put the default route back on the VPN"
+grep -q 'flags" == \*I\*' "$SPLIT" || fail "scoped local defaults must be left in place"
 bash -n "$ROOT/scripts/vpn-diagnose.sh"
 bash -n "$ROOT/scripts/build-app.sh"
 bash -n "$ROOT/scripts/publish-release.sh"
