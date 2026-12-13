@@ -1009,7 +1009,7 @@ struct SettingsView: View {
                 .padding(14)
             }
 
-            Text("授權條款（License）")
+            Text("授權條款與開源聲明（Licenses）")
                 .font(.headline)
 
             settingsCard {
@@ -1018,11 +1018,11 @@ struct SettingsView: View {
                         rowHeader(
                             symbol: "doc.plaintext",
                             color: .gray,
-                            title: "開放原始碼授權與系統框架聲明",
-                            subtitle: "本軟體以 MIT License 釋出；僅使用 macOS 內建系統框架，未包含第三方開源套件。"
+                            title: "本應用程式授權：MIT License",
+                            subtitle: "Copyright (c) 2026 Ting Rong"
                         )
                         Spacer()
-                        Button(nav.showLicense ? "收起" : "檢視全文") {
+                        Button(nav.showLicense ? "收起全文" : "檢視全文") {
                             nav.showLicense.toggle()
                         }
                         .buttonStyle(.bordered)
@@ -1038,6 +1038,31 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                     }
+                }
+                .padding(14)
+
+                Divider().opacity(0.35).padding(.leading, 38)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    rowHeader(
+                        symbol: "shippingbox",
+                        color: .teal,
+                        title: "第三方開源軟體揭露（Open Source Notices）",
+                        subtitle: "本 App 未嵌入任何第三方開源套件，僅連結 macOS 系統內建元件。"
+                    )
+                    VStack(alignment: .leading, spacing: 6) {
+                        openSourceRow(
+                            name: "SQLite (libsqlite3)",
+                            license: "Public Domain（公有領域）",
+                            note: "macOS 系統內建函式庫，用於本機統計資料庫儲存。"
+                        )
+                        openSourceRow(
+                            name: "Apple macOS System Frameworks",
+                            license: "Apple SDK / macOS 內建元件",
+                            note: "AppKit、SwiftUI、Foundation、ServiceManagement、Carbon。"
+                        )
+                    }
+                    .padding(.leading, 38)
                 }
                 .padding(14)
             }
@@ -1056,6 +1081,24 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func openSourceRow(name: String, license: String, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(name)
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Text(license)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(8)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func legendRow(_ nsColor: NSColor, _ name: String, _ desc: String) -> some View {
@@ -1103,11 +1146,6 @@ struct SettingsView: View {
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
-
-    ---
-    系統框架使用聲明：
-    本應用程式僅連結 Apple macOS 內建框架（AppKit、SwiftUI、Foundation、
-    ServiceManagement、Carbon、SQLite3），無嵌入額外第三方開源函式庫。
     """
 
     // MARK: - Bottom Bar

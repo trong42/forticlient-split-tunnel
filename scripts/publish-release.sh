@@ -22,9 +22,7 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-下載更新新增即時進度條與百分比顯示（選單列與設定頁「關於」皆可看到下載進度）。
-「關於」新增授權條款（License）可展開卡片，列出 MIT License 全文與系統框架使用聲明。
-開啟設定視窗時會在 Dock 顯示 App 圖示，關閉設定視窗後恢復純狀態列常駐模式。"
+「關於」分頁新增「授權條款與開源聲明（Licenses）」：區分本應用程式的 MIT License 與第三方開源軟體揭露（說明無嵌入第三方套件，並透明列出系統內建的 SQLite Public Domain 與 Apple 系統框架）。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
