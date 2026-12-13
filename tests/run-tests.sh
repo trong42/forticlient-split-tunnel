@@ -22,6 +22,7 @@ if bump_semver 0.1.0 nope >/dev/null 2>&1; then fail "bad bump kind should fail"
 bash -n "$SPLIT"
 bash -n "$ROOT/scripts/vpn-diagnose.sh"
 bash -n "$ROOT/scripts/build-app.sh"
+grep -q '將版本進到 ${NEW_VERSION}' "$ROOT/scripts/build-app.sh" || fail "version commit message must brace NEW_VERSION"
 
 defaults="$("$SPLIT" show-config)"
 printf '%s\n' "$defaults" | grep -qx 'pinVpnDns=1' || fail "default pin"

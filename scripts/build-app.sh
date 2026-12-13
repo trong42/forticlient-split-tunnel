@@ -133,7 +133,7 @@ case "$BUMP" in
     write_version "$NEW_VERSION" "$NEW_BUILD"
     git -C "$ROOT" add -- version.env
     git -C "$ROOT" commit -m "$(cat <<EOF
-將版本進到 $NEW_VERSION。
+將版本進到 ${NEW_VERSION}。
 
 EOF
 )"
