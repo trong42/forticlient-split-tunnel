@@ -21,7 +21,7 @@ enum UninstallPlan {
             return nil
         }
 
-        var off = "SUDO_USER=\(PrivilegeRunner.shQuote(sudoUser)) \(PrivilegeRunner.shQuote(splitScript)) off"
+        var off = "export SUDO_USER=\(PrivilegeRunner.shQuote(sudoUser)); \(PrivilegeRunner.shQuote(splitScript)) off"
         if let configPath, !configPath.isEmpty {
             off += " --config \(PrivilegeRunner.shQuote(configPath))"
         }
@@ -31,6 +31,7 @@ enum UninstallPlan {
         export PATH=/usr/sbin:/usr/bin:/sbin:/bin
         \#(off)
         pkgutil --forget com.tingrong.FortiClientSplitTunnel || true
+        /usr/bin/sudo -u "$SUDO_USER" /usr/sbin/pkgutil --forget com.tingrong.FortiClientSplitTunnel || true
         FST_BUNDLE=\#(PrivilegeRunner.shQuote(bundlePath))
         FST_SUPPORT=\#(PrivilegeRunner.shQuote(supportPath))
         FST_LOGS=\#(PrivilegeRunner.shQuote(libraryLogsPath))

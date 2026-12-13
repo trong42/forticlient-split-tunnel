@@ -114,10 +114,10 @@ enum LogicTests {
 
     static func testUninstallPlan() {
         let shell = UninstallPlan.shell(
-            splitScript: "/Applications/FortiClientSplitTunnel.app/Contents/Resources/forticlient-split-tunnel.sh",
+            splitScript: "/Users/ting/Applications/FortiClientSplitTunnel.app/Contents/Resources/forticlient-split-tunnel.sh",
             configPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel/config.json",
             sudoUser: "ting",
-            bundlePath: "/Applications/FortiClientSplitTunnel.app",
+            bundlePath: "/Users/ting/Applications/FortiClientSplitTunnel.app",
             supportPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel",
             libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
         )
@@ -126,7 +126,8 @@ enum LogicTests {
         expect(shell.contains("rm -rf --"), "bundle is deleted in the root shell")
         expect(!shell.contains("setsid"), "cleanup does not depend on a detached child")
         expect(shell.contains("pkgutil --forget com.tingrong.FortiClientSplitTunnel || true"), "receipt is forgotten")
-        expect(shell.contains("'/Applications/FortiClientSplitTunnel.app'"), "bundle path is quoted")
+        expect(shell.contains(#"sudo -u "$SUDO_USER" /usr/sbin/pkgutil --forget"#), "user-home receipt is forgotten")
+        expect(shell.contains("'/Users/ting/Applications/FortiClientSplitTunnel.app'"), "bundle path is quoted")
         expect(shell.contains("Application_Support"), "support path check does not rely on a backslash")
         expect(!shell.contains("developer/forticlient-split-tunnel/logs"), "repo logs are not deleted")
         expect(shell.contains("set -e\n"), "a failed route restore stops uninstall")

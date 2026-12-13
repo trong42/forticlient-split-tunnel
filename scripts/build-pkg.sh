@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build a double-clickable Installer package that puts the app in /Applications.
+# Build a double-clickable Installer package that puts the app in ~/Applications.
+# Installing for the current user does not ask for an administrator password.
+# Changing routes still asks later, from inside the app.
 # The package is unsigned (no Developer ID). Other Macs must allow it in
 # System Settings before Installer will open it.
 set -euo pipefail
@@ -22,7 +24,7 @@ pkgbuild \
   --root "$STAGE/root" \
   --identifier com.tingrong.FortiClientSplitTunnel \
   --version "$VERSION" \
-  --install-location /Applications \
+  --install-location Applications \
   "$STAGE/FortiClientSplitTunnel-component.pkg"
 
 cat >"$STAGE/resources/welcome.html" <<'EOF'
@@ -35,8 +37,8 @@ cat >"$STAGE/resources/welcome.html" <<'EOF'
 </style>
 </head>
 <body>
-<p>這個安裝程式會把 <strong>FortiClient 分流</strong> 放到「應用程式」。</p>
-<p>裝好後從啟動台或「應用程式」資料夾打開。它會住在選單列，不出現在 Dock。</p>
+<p>這個安裝程式會把 <strong>FortiClient 分流</strong> 放到你個人的「應用程式」資料夾，不會寫進系統的「應用程式」。</p>
+<p>這一步不用管理員密碼。裝好後從啟動台打開。它會住在選單列，不出現在 Dock。</p>
 <p>改路由時，App 會另外再問一次管理員密碼。那一步不在這個安裝畫面裡。</p>
 </body>
 </html>
@@ -52,7 +54,7 @@ cat >"$STAGE/resources/conclusion.html" <<'EOF'
 </style>
 </head>
 <body>
-<p>安裝完成。請打開「應用程式」裡的 FortiClient 分流。</p>
+<p>安裝完成。請打開個人「應用程式」資料夾裡的 FortiClient 分流。</p>
 <p>連上 FortiClient 之後，點選單列圖示，再按「啟用分流」。</p>
 </body>
 </html>
@@ -65,7 +67,7 @@ cat >"$STAGE/distribution.xml" <<EOF
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
     <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
-    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+    <domains enable_localSystem="false" enable_currentUserHome="true" enable_anywhere="false"/>
     <installation-check script="installationCheck()"/>
     <script>
     <![CDATA[
@@ -85,7 +87,7 @@ cat >"$STAGE/distribution.xml" <<EOF
     <choice id="app" title="FortiClient 分流" description="選單列上的 VPN 分流工具">
         <pkg-ref id="com.tingrong.FortiClientSplitTunnel"/>
     </choice>
-    <pkg-ref id="com.tingrong.FortiClientSplitTunnel" version="${VERSION}" onConclusion="none">FortiClientSplitTunnel-component.pkg</pkg-ref>
+    <pkg-ref id="com.tingrong.FortiClientSplitTunnel" version="${VERSION}" onConclusion="none" auth="none">FortiClientSplitTunnel-component.pkg</pkg-ref>
 </installer-gui-script>
 EOF
 

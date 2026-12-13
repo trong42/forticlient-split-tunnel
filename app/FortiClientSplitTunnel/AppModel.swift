@@ -261,7 +261,7 @@ final class AppModel: ObservableObject {
         NSApp.activate()
         let prompt = NSAlert()
         prompt.messageText = "要卸載 FortiClient 分流嗎？"
-        prompt.informativeText = "會還原路由，移出登入項目，並刪掉「應用程式」裡的 FortiClient 分流。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。"
+        prompt.informativeText = "會還原路由，移出登入項目，並刪掉個人「應用程式」資料夾裡的 FortiClient 分流。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。"
         prompt.addButton(withTitle: "卸載")
         prompt.addButton(withTitle: "取消")
         prompt.buttons.first?.hasDestructiveAction = true
