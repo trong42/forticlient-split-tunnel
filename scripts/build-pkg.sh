@@ -27,6 +27,16 @@ pkgbuild \
   --install-location Applications \
   "$STAGE/FortiClientSplitTunnel-component.pkg"
 
+# pkgbuild 預設把元件標成 auth=root，雙擊時仍會問管理員密碼。
+EXPANDED="$(mktemp -d)"
+pkgutil --expand "$STAGE/FortiClientSplitTunnel-component.pkg" "$EXPANDED"
+sed -i '' 's/auth="root"/auth="none"/' "$EXPANDED/PackageInfo"
+grep -q 'auth="none"' "$EXPANDED/PackageInfo"
+grep -q 'install-location="Applications"' "$EXPANDED/PackageInfo"
+rm -f "$STAGE/FortiClientSplitTunnel-component.pkg"
+pkgutil --flatten "$EXPANDED" "$STAGE/FortiClientSplitTunnel-component.pkg"
+rm -rf "$EXPANDED"
+
 cat >"$STAGE/resources/welcome.html" <<'EOF'
 <!DOCTYPE html>
 <html lang="zh-Hant">
