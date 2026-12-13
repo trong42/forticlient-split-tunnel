@@ -58,7 +58,17 @@ final class StatusItemController: NSObject {
 
     private func resizePopover(to height: CGFloat) {
         guard abs(popover.contentSize.height - height) > 2 else { return }
-        popover.contentSize = NSSize(width: 340, height: height)
+        let target = NSSize(width: 340, height: height)
+        if popover.isShown {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.allowsImplicitAnimation = true
+                popover.contentSize = target
+            }
+        } else {
+            popover.contentSize = target
+        }
     }
 
     private func render() {

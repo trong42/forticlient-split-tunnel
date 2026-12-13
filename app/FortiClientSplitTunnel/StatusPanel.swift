@@ -148,12 +148,16 @@ private struct SectionPages: View {
                     SettingsView(model: model)
                 }
             }
+            .id(navigation.section)
+            .transition(.opacity)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(HeightProbe { h in navigation.updateContentHeight(h) })
         }
-        .frame(height: min(navigation.contentHeight, navigation.maxScrollHeight))
-        .transaction { $0.disablesAnimations = true }
+        .frame(height: min(navigation.contentHeight, navigation.maxScrollHeight), alignment: .top)
+        .clipped()
+        .animation(.easeInOut(duration: 0.22), value: navigation.contentHeight)
+        .animation(.easeInOut(duration: 0.16), value: navigation.section)
     }
 
     private var overview: some View {
