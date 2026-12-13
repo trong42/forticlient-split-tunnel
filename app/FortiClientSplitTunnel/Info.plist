@@ -6,6 +6,8 @@
   <string>zh-Hant</string>
   <key>CFBundleExecutable</key>
   <string>FortiClientSplitTunnel</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.tingrong.FortiClientSplitTunnel</string>
   <key>CFBundleDisplayName</key>

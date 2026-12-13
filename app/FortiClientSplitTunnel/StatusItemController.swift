@@ -32,7 +32,16 @@ final class StatusItemController: NSObject {
                 self?.render()
             }
         }
+        model.onVpnConnected = { [weak self] in self?.showPopover() }
         render()
+    }
+
+    private func showPopover() {
+        guard let button = item.button, !popover.isShown else { return }
+        navigation.section = .overview
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        NSApp.activate()
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     private func render() {

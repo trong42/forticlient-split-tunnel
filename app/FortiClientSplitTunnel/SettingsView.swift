@@ -40,6 +40,7 @@ struct SettingsView: View {
                     .frame(height: 70)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
 
+                Toggle("VPN 連線時打開面板詢問是否啟用分流", isOn: $model.draftAsk)
                 Toggle("登入時啟動", isOn: $model.draftLaunch)
                 if !model.loginItemMessage.isEmpty {
                     Text(model.loginItemMessage)

@@ -33,6 +33,9 @@ final class AppModel: ObservableObject {
     @Published var draftTargets = ""
     @Published var draftPin = true
     @Published var draftLaunch = true
+    @Published var draftAsk = true
+    /// VPN 剛連上、仍是全流量時呼叫，用來打開選單列面板。
+    var onVpnConnected: (() -> Void)?
     @Published var formError: String?
     @Published var updateOffer: UpdateOffer?
     @Published var updateChecking = false
@@ -268,6 +271,7 @@ final class AppModel: ObservableObject {
         draftTargets = ConfigText.format(config.targets)
         draftPin = config.pinVpnDns
         draftLaunch = config.launchAtLogin
+        draftAsk = config.askOnVpnConnect
         formError = nil
     }
 
@@ -295,7 +299,8 @@ final class AppModel: ObservableObject {
             internalCidrs: cidrs,
             pinVpnDns: draftPin,
             targets: targets,
-            launchAtLogin: draftLaunch
+            launchAtLogin: draftLaunch,
+            askOnVpnConnect: draftAsk
         ))
     }
 
@@ -444,6 +449,11 @@ final class AppModel: ObservableObject {
     private func recompute() {
         let newPhase = derivePhase()
         let newHeadline = deriveHeadline(newPhase)
+        if phase == .vpnDown, newPhase == .fullTunnel, config.askOnVpnConnect {
+            lastAction = "VPN 已連線，目前一般上網走公司隧道。要用本機網路上網，請按「啟用分流」。"
+            AppLog.event("VPN 連線，打開面板詢問是否啟用分流")
+            onVpnConnected?()
+        }
         if newPhase != phase || newHeadline != headline {
             AppLog.event("\(phase.rawValue) -> \(newPhase.rawValue) \(newHeadline)")
             phase = newPhase

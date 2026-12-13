@@ -22,10 +22,9 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-停用分流時清掉分流期間留下的本機路由快取，並在 Log 記下停用後的路由檢查。
-啟用、停用、重新套用改成有底色的大按鈕，點一下就會動作，不用按兩下。
-只有按下「啟用分流」才會改用本機網路上網；結束 App 時若分流還在，會先停用分流再離開。
-安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。若已開著舊版，安裝時會先關掉它，裝好後自動打開。"
+VPN 連上時會自動打開選單列面板，方便立即決定是否啟用分流（可在設定中關閉）。
+新增經典雙路分流 App Icon。
+停用分流時清掉分流期間留下的本機路由快取；結束 App 時若分流還在，會先停用分流再離開。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber

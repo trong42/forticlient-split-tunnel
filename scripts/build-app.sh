@@ -168,7 +168,7 @@ sed \
   -e "s|__MARKETING_VERSION__|$VERSION|g" \
   -e "s|__BUILD_NUMBER__|$BUILD|g" \
   "$SRC/Info.plist" > "$APP/Contents/Info.plist"
-cp "$ROOT/scripts/forticlient-split-tunnel.sh" "$ROOT/scripts/vpn-diagnose.sh" "$APP/Contents/Resources/"
+cp "$SRC/AppIcon.icns" "$ROOT/scripts/forticlient-split-tunnel.sh" "$ROOT/scripts/vpn-diagnose.sh" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh \
   "$ROOT/scripts/forticlient-split-tunnel.sh" \
   "$ROOT/scripts/vpn-diagnose.sh" \
