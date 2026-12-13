@@ -22,9 +22,10 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-選單列面板改成圖示分頁：概覽、路由、檢查、設定。
-安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。改路由時 App 會另外詢問。
-若選單列已開著舊版，安裝時會先關掉它，裝好後自動打開。"
+不再把已經生效的分流誤判成「需要重新套用」。停用分流會把一般上網放回 VPN。
+立即檢查只看 VPN 是否連上。有新版本時，下方按鈕會變成橘色，點下去就下載。
+診斷和打開紀錄合併成「Log」。
+安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。若已開著舊版，安裝時會先關掉它，裝好後自動打開。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
