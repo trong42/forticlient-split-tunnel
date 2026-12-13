@@ -22,8 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-設定頁獨立成寬敞的彈跳視窗（支援 ⌘, 開啟與 ⌘S 儲存），並將「產生診斷 Log」與「打開 Log 資料夾」移入設定視窗。
-選單列主面板精簡為 概覽 / 路由 / 檢查 / 統計 四個分頁，底部改為檢查 VPN 連線、檢查更新、設定與關於。"
+全新 macOS 系統設定風格的獨立設定視窗：左側分類與即時搜尋、右側圓角卡片排版，整合通用、提醒與警告、分流網路、連線測試、管理員權限、診斷與 Log、關於與卸載。
+包含主面板四分頁精簡設計、動態高度與平順過渡動畫、SQLite 使用時間／介面流量統計與 HTML 報表匯出。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
