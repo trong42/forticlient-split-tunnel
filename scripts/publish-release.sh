@@ -22,8 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-選單列視窗改為依目前分頁內容自動調整高度：較短的分頁不再留白，只有內容接近螢幕可用高度時才啟動滾輪滾動。
-包含「統計」分頁 HTML 報表匯出、每小時自動背景檢查更新與概覽時間顯示。"
+切換分頁時補上平順的高度伸縮與淡入過渡動畫，不再閃爍跳動。
+包含依分頁內容自動調整視窗高度、「統計」分頁（SQLite + HTML 報表匯出）、每小時自動檢查更新、VPN 斷線警告與免密碼設定開關。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
