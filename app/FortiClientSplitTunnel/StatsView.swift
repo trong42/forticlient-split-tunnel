@@ -213,6 +213,10 @@ enum StatsFormat {
         return f
     }()
 
+    static func clockTime(_ date: Date) -> String {
+        timeFormatter.string(from: date)
+    }
+
     static func duration(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         let h = total / 3600

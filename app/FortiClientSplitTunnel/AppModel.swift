@@ -38,11 +38,14 @@ final class AppModel: ObservableObject {
     @Published var passwordlessEnabled = false
     @Published var passwordlessMessage = ""
     @Published var statsSummary = StatsSummary.empty
+    @Published var vpnConnectedAt: Date?
+    @Published var splitStartedAt: Date?
     /// VPN 剛連上、仍是全流量時呼叫，用來打開選單列面板。
     var onVpnConnected: (() -> Void)?
     @Published var formError: String?
     @Published var updateOffer: UpdateOffer?
     @Published var updateChecking = false
+    @Published var updateNote: String?
 
     let store: ConfigStore
     let statsStore: StatsStore
@@ -99,6 +102,7 @@ final class AppModel: ObservableObject {
     func checkForUpdate(interactive: Bool) {
         guard !updateChecking else { return }
         updateChecking = true
+        if interactive { updateNote = nil }
         let current = AppVersion.marketing
         Task {
             let result = await UpdateClient.lookup(current: current)
@@ -106,15 +110,22 @@ final class AppModel: ObservableObject {
             switch result {
             case .offer(let offer):
                 updateOffer = offer
+                updateNote = nil
                 AppLog.event("有新版本 \(offer.version)")
                 if interactive { lastAction = "有新版本 \(offer.version)。" }
             case .upToDate:
                 updateOffer = nil
                 AppLog.event("沒有較新的版本")
-                if interactive { lastAction = "目前已是最新版本。" }
+                if interactive {
+                    updateNote = "已是最新版"
+                    lastAction = "目前已是最新版本。"
+                }
             case .failed(let message):
                 AppLog.event("檢查更新失敗\n\(message)")
-                if interactive { alert = message }
+                if interactive {
+                    updateNote = "檢查失敗"
+                    alert = message
+                }
             }
         }
     }
@@ -544,13 +555,26 @@ final class AppModel: ObservableObject {
     }
 
     private func recordStats(for snap: RouteSnapshot) {
-        let localIface = snap.defaultInterface.flatMap { NetParse.isPhysical($0) ? $0 : nil }
+        let now = Date()
         let isSplit = snap.splitApplied(config: config)
+        if snap.vpnUp {
+            if vpnConnectedAt == nil { vpnConnectedAt = now }
+            if isSplit {
+                if splitStartedAt == nil { splitStartedAt = now }
+            } else {
+                splitStartedAt = nil
+            }
+        } else {
+            vpnConnectedAt = nil
+            splitStartedAt = nil
+        }
+        let localIface = snap.defaultInterface.flatMap { NetParse.isPhysical($0) ? $0 : nil }
         let changed = statsTracker.record(
             vpnUp: snap.vpnUp,
             vpnInterface: snap.vpnInterface,
             localInterface: localIface,
-            isSplit: isSplit
+            isSplit: isSplit,
+            now: now
         )
         if changed {
             refreshStats()

@@ -131,6 +131,12 @@ private struct SectionPages: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 detailRow("預設路由", model.snapshot.defaultDescription)
+                if let vpnAt = model.vpnConnectedAt {
+                    detailRow("VPN 連線", sessionTimeText(since: vpnAt))
+                }
+                if let splitAt = model.splitStartedAt {
+                    detailRow("分流啟動", sessionTimeText(since: splitAt))
+                }
                 if model.snapshot.fullTunnelHalves {
                     Text("有 0/1 + 128.0/1 全流量路由")
                         .font(.caption)
@@ -265,6 +271,12 @@ private struct SectionPages: View {
         }
     }
 
+    private func sessionTimeText(since start: Date) -> String {
+        let time = StatsFormat.clockTime(start)
+        let elapsed = StatsFormat.duration(Date().timeIntervalSince(start))
+        return "\(time)（已用 \(elapsed)）"
+    }
+
     private func detailRow(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
@@ -331,15 +343,21 @@ private struct CommandFooter: View {
     @ViewBuilder
     private var updateRow: some View {
         if let offer = model.updateOffer {
-            if model.busy && model.busyText.hasPrefix("正在下載") {
-                row("正在下載 \(offer.version)…", warning: true, enabled: false) {}
-            } else {
-                row("下載並安裝 \(offer.version)", trailing: "有新版本", warning: true, enabled: !model.busy) {
-                    model.downloadUpdate()
-                }
+            let downloading = model.busy && model.busyText.hasPrefix("正在下載")
+            row(
+                "下載並安裝 \(offer.version)",
+                trailing: downloading ? "正在下載…" : "有新版本",
+                warning: true,
+                enabled: !model.busy
+            ) {
+                model.downloadUpdate()
             }
         } else {
-            row(model.updateChecking ? "正在檢查更新…" : "檢查更新", enabled: !model.updateChecking && !model.busy) {
+            row(
+                "檢查更新",
+                trailing: model.updateChecking ? "正在檢查…" : model.updateNote,
+                enabled: !model.updateChecking && !model.busy
+            ) {
                 model.checkForUpdate(interactive: true)
             }
         }

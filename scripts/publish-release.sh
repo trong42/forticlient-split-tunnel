@@ -22,9 +22,9 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-新增「統計」分頁（SQLite 本機儲存）：記錄每日／本週／本月 VPN 連線時長、分流佔比，以及 VPN／本機介面上下行流量。
-新增 VPN 斷線警告視窗（可在設定頁關閉），避免連線中斷未察覺。
-修正重連 VPN 時自動打開面板詢問分流的觸發條件，並新增「免輸入管理員密碼執行分流」設定開關。"
+「概覽」頁新增顯示本次 VPN 連線時間與分流啟動時間（含已使用時長）。
+「檢查更新」與「下載並安裝」的進行狀態（正在檢查…、已是最新版、檢查失敗、正在下載…）統一在按鈕右側顯示。
+包含「統計」分頁（SQLite）、VPN 斷線警告視窗與免輸入密碼設定開關。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
