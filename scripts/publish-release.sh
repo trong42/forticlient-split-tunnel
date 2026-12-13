@@ -22,7 +22,8 @@ git -C "$ROOT" push origin "refs/tags/${TAG}"
 
 NOTES="FortiClient 分流 ${VERSION}
 
-安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。改路由時 App 會另外詢問。"
+安裝檔會放到個人的「應用程式」資料夾。這一步不用管理員密碼。改路由時 App 會另外詢問。
+若選單列已開著舊版，安裝時會先關掉它，裝好後自動打開。"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "$PKG" --repo "$REPO" --clobber
