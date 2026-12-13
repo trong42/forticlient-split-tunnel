@@ -56,11 +56,4 @@ xcrun swiftc \
   "$ROOT/tests/LogicTests.swift"
 "$BIN"
 
-# The cleanup must outlive the shell that starts it. A normal child dies with the app.
-marker="$TMP/detached-ok"
-/bin/bash -c "/usr/bin/perl -MPOSIX=setsid -e 'fork and exit; setsid(); fork and exit; exec @ARGV' /bin/bash -c 'sleep 0.4; echo ok > \"\$1\"' _ $(printf %q "$marker") </dev/null >/dev/null 2>&1"
-if [[ -f "$marker" ]]; then fail "detached cleanup finished before its parent returned"; fi
-sleep 0.8
-[[ -f "$marker" ]] || fail "detached cleanup died with the parent shell"
-
 echo "all tests passed"

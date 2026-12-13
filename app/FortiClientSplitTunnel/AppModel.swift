@@ -250,7 +250,6 @@ final class AppModel: ObservableObject {
             splitScript: script.path,
             configPath: FileManager.default.fileExists(atPath: configPath) ? configPath : nil,
             sudoUser: NSUserName(),
-            pid: ProcessInfo.processInfo.processIdentifier,
             bundlePath: bundlePath,
             supportPath: supportPath,
             libraryLogsPath: libraryLogs
@@ -262,16 +261,18 @@ final class AppModel: ObservableObject {
         NSApp.activate()
         let prompt = NSAlert()
         prompt.messageText = "要卸載 FortiClient 分流嗎？"
-        prompt.informativeText = "會還原路由，移出登入項目。這個 App 結束後才會刪掉設定與「應用程式」裡的檔案。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。"
+        prompt.informativeText = "會還原路由，移出登入項目，並刪掉「應用程式」裡的 FortiClient 分流。需要再輸入一次管理員密碼。專案資料夾裡的 logs 不會刪。"
         prompt.addButton(withTitle: "卸載")
         prompt.addButton(withTitle: "取消")
         prompt.buttons.first?.hasDestructiveAction = true
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
 
+        let restoreLoginItem = config.launchAtLogin
+        let loginNote = LoginItem.disableForUninstall()
         busy = true
         busyText = "正在還原路由並卸載…"
         alert = nil
-        AppLog.event("卸載")
+        AppLog.event("卸載\n登入項目：\(loginNote)")
         Task {
             let result = await Task.detached(priority: .utility) {
                 PrivilegeRunner.run(command: shell)
@@ -279,11 +280,13 @@ final class AppModel: ObservableObject {
             switch result {
             case .failure(let error):
                 busy = false
+                if restoreLoginItem {
+                    _ = LoginItem.setEnabled(true)
+                }
                 AppLog.event("卸載失敗\n\(error.logText)")
                 alert = error.message
             case .success(let output):
-                AppLog.event("卸載路由已還原，即將刪除 App\n\(output)")
-                _ = LoginItem.setEnabled(false)
+                AppLog.event("卸載完成\n\(output)")
                 NSApp.terminate(nil)
             }
         }

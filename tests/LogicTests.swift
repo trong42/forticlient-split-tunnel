@@ -117,16 +117,17 @@ enum LogicTests {
             splitScript: "/Applications/FortiClientSplitTunnel.app/Contents/Resources/forticlient-split-tunnel.sh",
             configPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel/config.json",
             sudoUser: "ting",
-            pid: 4242,
             bundlePath: "/Applications/FortiClientSplitTunnel.app",
             supportPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel",
             libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
         )
         guard let shell else { fail("expected an uninstall shell") }
-        expect(shell.contains("setsid"), "cleanup detaches from the app")
+        expect(shell.contains("lsregister -u"), "bundle is unregistered before it is deleted")
+        expect(shell.contains("rm -rf --"), "bundle is deleted in the root shell")
+        expect(!shell.contains("setsid"), "cleanup does not depend on a detached child")
         expect(shell.contains("pkgutil --forget com.tingrong.FortiClientSplitTunnel || true"), "receipt is forgotten")
-        expect(shell.contains("FST_PID=4242"), "cleanup waits for this process")
         expect(shell.contains("'/Applications/FortiClientSplitTunnel.app'"), "bundle path is quoted")
+        expect(shell.contains("Application_Support"), "support path check does not rely on a backslash")
         expect(!shell.contains("developer/forticlient-split-tunnel/logs"), "repo logs are not deleted")
         expect(shell.contains("set -e\n"), "a failed route restore stops uninstall")
 
@@ -134,7 +135,6 @@ enum LogicTests {
             splitScript: "/bin/true",
             configPath: nil,
             sudoUser: "ting",
-            pid: 1,
             bundlePath: "/",
             supportPath: "/Users/ting/Library/Application Support/FortiClientSplitTunnel",
             libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"
@@ -143,7 +143,6 @@ enum LogicTests {
             splitScript: "/bin/true",
             configPath: nil,
             sudoUser: "ting",
-            pid: 1,
             bundlePath: "/Applications/FortiClientSplitTunnel.app",
             supportPath: "/tmp/FortiClientSplitTunnel",
             libraryLogsPath: "/Users/ting/Library/Logs/FortiClientSplitTunnel"

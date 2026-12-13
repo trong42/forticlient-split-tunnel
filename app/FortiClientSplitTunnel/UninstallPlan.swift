@@ -1,20 +1,19 @@
 import Foundation
 
 enum UninstallPlan {
-    /// Root shell: restore routes, forget the installer receipt, then detach a
-    /// process that deletes the app only after `pid` has exited.
+    /// Root shell: restore routes, forget the installer receipt, unregister the
+    /// bundle from Launch Services, then delete it. The app is still running;
+    /// deleting the bundle is what removes the icon in 應用程式 and 啟動台.
     /// Returns nil when a path is not one this app is allowed to remove.
     static func shell(
         splitScript: String,
         configPath: String?,
         sudoUser: String,
-        pid: Int32,
         bundlePath: String,
         supportPath: String,
         libraryLogsPath: String
     ) -> String? {
-        guard pid > 0,
-              isAppBundle(bundlePath),
+        guard isAppBundle(bundlePath),
               isSupportDirectory(supportPath),
               isLibraryLogs(libraryLogsPath),
               !splitScript.isEmpty,
@@ -27,40 +26,31 @@ enum UninstallPlan {
             off += " --config \(PrivilegeRunner.shQuote(configPath))"
         }
 
-        let cleanup = """
-        trap '' HUP
-        i=0
-        while kill -0 "$FST_PID" 2>/dev/null && [ "$i" -lt 150 ]; do
-          sleep 0.2
-          i=$((i+1))
-        done
-        sleep 0.5
+        return #"""
+        set -e
+        export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+        \#(off)
+        pkgutil --forget com.tingrong.FortiClientSplitTunnel || true
+        FST_BUNDLE=\#(PrivilegeRunner.shQuote(bundlePath))
+        FST_SUPPORT=\#(PrivilegeRunner.shQuote(supportPath))
+        FST_LOGS=\#(PrivilegeRunner.shQuote(libraryLogsPath))
+        norm_support=${FST_SUPPORT// /_}
+        norm_logs=${FST_LOGS// /_}
         case "$FST_BUNDLE" in
           *.app) ;;
           *) exit 1 ;;
         esac
-        case "$FST_SUPPORT" in
-          */Library/Application\\ Support/FortiClientSplitTunnel) ;;
+        case "$norm_support" in
+          */Library/Application_Support/FortiClientSplitTunnel) ;;
           *) exit 1 ;;
         esac
-        case "$FST_LOGS" in
+        case "$norm_logs" in
           */Library/Logs/FortiClientSplitTunnel) ;;
           *) exit 1 ;;
         esac
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$FST_BUNDLE" || true
         rm -rf -- "$FST_BUNDLE" "$FST_SUPPORT" "$FST_LOGS"
-        """
-
-        return """
-        set -e
-        export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-        \(off)
-        pkgutil --forget com.tingrong.FortiClientSplitTunnel || true
-        FST_PID=\(pid)
-        FST_BUNDLE=\(PrivilegeRunner.shQuote(bundlePath))
-        FST_SUPPORT=\(PrivilegeRunner.shQuote(supportPath))
-        FST_LOGS=\(PrivilegeRunner.shQuote(libraryLogsPath))
-        /usr/bin/perl -MPOSIX=setsid -e 'fork and exit; setsid(); fork and exit; exec @ARGV' /bin/bash -c \(PrivilegeRunner.shQuote(cleanup)) </dev/null >/dev/null 2>&1
-        """
+        """#
     }
 
     static func isAppBundle(_ path: String) -> Bool {

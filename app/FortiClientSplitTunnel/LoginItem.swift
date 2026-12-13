@@ -23,6 +23,22 @@ enum LoginItem {
         return describe(service.status)
     }
 
+    /// 卸載前先移出登入項目，避免 App 被刪掉之後系統又把它打開。
+    static func disableForUninstall() -> String {
+        let message = setEnabled(false)
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            let status = SMAppService.mainApp.status
+            if status == .notRegistered || status == .notFound { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        _ = Shell.run("/usr/bin/osascript", [
+            "-e",
+            "tell application \"System Events\" to delete login item \"FortiClientSplitTunnel\"",
+        ])
+        return message
+    }
+
     private static func describe(_ status: SMAppService.Status) -> String {
         switch status {
         case .enabled:
