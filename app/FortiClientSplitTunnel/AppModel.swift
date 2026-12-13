@@ -51,6 +51,7 @@ final class AppModel: ObservableObject {
     let statsStore: StatsStore
     private let statsTracker: StatsTracker
     private var timer: Timer?
+    private var updateTimer: Timer?
     private var routeInFlight = false
     private var healthPending = false
     private var lastHealth: Date?
@@ -95,6 +96,13 @@ final class AppModel: ObservableObject {
         refreshStats()
         if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
             checkForUpdate(interactive: false)
+            let hourly = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.checkForUpdate(interactive: false)
+                }
+            }
+            RunLoop.main.add(hourly, forMode: .common)
+            self.updateTimer = hourly
         }
     }
 
@@ -154,6 +162,8 @@ final class AppModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        updateTimer?.invalidate()
+        updateTimer = nil
         statsTracker.finishSession()
     }
 

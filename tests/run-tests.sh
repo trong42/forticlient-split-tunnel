@@ -109,6 +109,7 @@ xcrun swiftc \
   "$ROOT/app/FortiClientSplitTunnel/NetParse.swift" \
   "$ROOT/app/FortiClientSplitTunnel/NetTraffic.swift" \
   "$ROOT/app/FortiClientSplitTunnel/StatsStore.swift" \
+  "$ROOT/app/FortiClientSplitTunnel/StatsReportExporter.swift" \
   "$ROOT/app/FortiClientSplitTunnel/ConfigStore.swift" \
   "$ROOT/app/FortiClientSplitTunnel/Shell.swift" \
   "$ROOT/app/FortiClientSplitTunnel/PrivilegeRunner.swift" \

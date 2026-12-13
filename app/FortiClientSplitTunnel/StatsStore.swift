@@ -49,6 +49,32 @@ struct SessionRecord: Identifiable, Sendable, Equatable {
     }
 }
 
+struct DailyStats: Identifiable, Sendable, Equatable {
+    var date: Date
+    var sessionCount: Int
+    var totalSeconds: TimeInterval
+    var splitSeconds: TimeInterval
+    var vpnRxBytes: UInt64
+    var vpnTxBytes: UInt64
+    var localRxBytes: UInt64
+    var localTxBytes: UInt64
+
+    var id: Date { date }
+    var splitRatio: Double {
+        guard totalSeconds > 0 else { return 0 }
+        return min(1.0, max(0.0, splitSeconds / totalSeconds))
+    }
+}
+
+struct StatsReport: Sendable, Equatable {
+    var title: String
+    var start: Date
+    var end: Date
+    var totals: PeriodStats
+    var daily: [DailyStats]
+    var sessions: [SessionRecord]
+}
+
 struct StatsSummary: Sendable, Equatable {
     var today: PeriodStats
     var week: PeriodStats
@@ -252,6 +278,49 @@ final class StatsStore: @unchecked Sendable {
         }
     }
 
+    func loadReport(start: Date, end: Date, title: String, calendar: Calendar = .current) -> StatsReport {
+        queue.sync {
+            guard db != nil, end >= start else {
+                return StatsReport(title: title, start: start, end: end, totals: .empty, daily: [], sessions: [])
+            }
+            let totals = queryPeriod(start: start, end: end)
+            let sessions = querySessions(start: start, end: end)
+
+            var daily: [DailyStats] = []
+            var cursor = calendar.startOfDay(for: start)
+            while cursor <= end {
+                let nextDay = calendar.date(byAdding: .day, value: 1, to: cursor) ?? cursor.addingTimeInterval(86400)
+                let sliceStart = max(start, cursor)
+                let sliceEnd = min(end, nextDay.addingTimeInterval(-0.001))
+                if sliceEnd >= sliceStart {
+                    let dayStats = queryPeriod(start: sliceStart, end: sliceEnd)
+                    if dayStats.sessionCount > 0 || dayStats.totalSeconds > 0 {
+                        daily.append(DailyStats(
+                            date: cursor,
+                            sessionCount: dayStats.sessionCount,
+                            totalSeconds: dayStats.totalSeconds,
+                            splitSeconds: dayStats.splitSeconds,
+                            vpnRxBytes: dayStats.vpnRxBytes,
+                            vpnTxBytes: dayStats.vpnTxBytes,
+                            localRxBytes: dayStats.localRxBytes,
+                            localTxBytes: dayStats.localTxBytes
+                        ))
+                    }
+                }
+                cursor = nextDay
+            }
+
+            return StatsReport(
+                title: title,
+                start: start,
+                end: end,
+                totals: totals,
+                daily: daily,
+                sessions: sessions
+            )
+        }
+    }
+
     private func queryPeriod(start: Date, end: Date) -> PeriodStats {
         guard let db else { return .empty }
         let s = start.timeIntervalSince1970
@@ -324,7 +393,6 @@ final class StatsStore: @unchecked Sendable {
     }
 
     private func queryRecentSessions(limit: Int) -> [SessionRecord] {
-        guard let db else { return [] }
         let sql = """
         SELECT
             v.id, v.started_at, v.ended_at, v.vpn_iface, v.local_iface,
@@ -334,10 +402,39 @@ final class StatsStore: @unchecked Sendable {
         ORDER BY v.started_at DESC
         LIMIT ?;
         """
+        return fetchSessions(sql: sql) { stmt in
+            sqlite3_bind_int(stmt, 1, Int32(limit))
+        }
+    }
+
+    private func querySessions(start: Date, end: Date) -> [SessionRecord] {
+        let sql = """
+        SELECT
+            v.id, v.started_at, v.ended_at, v.vpn_iface, v.local_iface,
+            v.vpn_rx_bytes, v.vpn_tx_bytes, v.local_rx_bytes, v.local_tx_bytes, v.is_active,
+            COALESCE((SELECT SUM(MAX(0.0, MIN(s.ended_at, ?) - MAX(s.started_at, ?))) FROM split_segments s WHERE s.session_id = v.id AND s.ended_at >= ? AND s.started_at <= ?), 0.0)
+        FROM vpn_sessions v
+        WHERE v.ended_at >= ? AND v.started_at <= ?
+        ORDER BY v.started_at ASC;
+        """
+        let s = start.timeIntervalSince1970
+        let e = end.timeIntervalSince1970
+        return fetchSessions(sql: sql) { stmt in
+            sqlite3_bind_double(stmt, 1, e)
+            sqlite3_bind_double(stmt, 2, s)
+            sqlite3_bind_double(stmt, 3, s)
+            sqlite3_bind_double(stmt, 4, e)
+            sqlite3_bind_double(stmt, 5, s)
+            sqlite3_bind_double(stmt, 6, e)
+        }
+    }
+
+    private func fetchSessions(sql: String, bind: (OpaquePointer?) -> Void) -> [SessionRecord] {
+        guard let db else { return [] }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int(stmt, 1, Int32(limit))
+        bind(stmt)
 
         var rows: [SessionRecord] = []
         while sqlite3_step(stmt) == SQLITE_ROW {

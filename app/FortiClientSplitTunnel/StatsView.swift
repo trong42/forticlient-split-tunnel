@@ -9,8 +9,23 @@ private enum StatsPeriod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum ExportRangeMode: String, CaseIterable, Identifiable {
+    case day = "單日"
+    case month = "每月"
+    case year = "每年"
+    case custom = "自訂區間"
+
+    var id: String { rawValue }
+}
+
 private final class StatsViewState: ObservableObject {
     @Published var period: StatsPeriod = .today
+    @Published var showExport = false
+    @Published var exportMode: ExportRangeMode = .month
+    @Published var anchorDate = Date()
+    @Published var customStart = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
+    @Published var customEnd = Date()
+    @Published var exportStatus: String?
 }
 
 struct StatsView: View {
@@ -37,12 +52,25 @@ struct StatsView: View {
                 .labelsHidden()
 
                 Button {
+                    state.showExport.toggle()
+                } label: {
+                    Label("匯出", systemImage: "square.and.arrow.up")
+                        .font(.callout)
+                }
+                .buttonStyle(.bordered)
+                .help("匯出 HTML 統計報表")
+
+                Button {
                     model.refreshStats()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.bordered)
                 .help("重新整理統計")
+            }
+
+            if state.showExport {
+                exportPanel
             }
 
             summaryGrid
@@ -145,6 +173,123 @@ struct StatsView: View {
                 .fill(Color.white.opacity(0.05))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1))
         )
+    }
+
+    private var exportPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("匯出類型", selection: $state.exportMode) {
+                ForEach(ExportRangeMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            switch state.exportMode {
+            case .day:
+                DatePicker("選擇日期", selection: $state.anchorDate, displayedComponents: .date)
+                    .font(.callout)
+            case .month:
+                DatePicker("選擇月份中的任一天", selection: $state.anchorDate, displayedComponents: .date)
+                    .font(.callout)
+            case .year:
+                DatePicker("選擇年份中的任一天", selection: $state.anchorDate, displayedComponents: .date)
+                    .font(.callout)
+            case .custom:
+                DatePicker("開始日期", selection: $state.customStart, displayedComponents: .date)
+                    .font(.callout)
+                DatePicker("結束日期", selection: $state.customEnd, displayedComponents: .date)
+                    .font(.callout)
+            }
+
+            HStack {
+                Button("產生並匯出 HTML…") {
+                    exportHTMLReport()
+                }
+                .buttonStyle(.borderedProminent)
+                Spacer()
+                Button("收起") {
+                    state.showExport = false
+                }
+                .buttonStyle(.borderless)
+                .font(.callout)
+            }
+
+            if let status = state.exportStatus {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.white.opacity(0.05))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        )
+    }
+
+    private func exportHTMLReport() {
+        let cal = Calendar.current
+        let start: Date
+        let end: Date
+        let title: String
+        let fileTag: String
+        let df = DateFormatter()
+
+        switch state.exportMode {
+        case .day:
+            start = cal.startOfDay(for: state.anchorDate)
+            end = cal.date(byAdding: .day, value: 1, to: start)?.addingTimeInterval(-1) ?? start
+            df.dateFormat = "yyyy-MM-dd"
+            let d = df.string(from: start)
+            title = "單日（\(d)）"
+            fileTag = d
+        case .month:
+            let interval = cal.dateInterval(of: .month, for: state.anchorDate)
+            start = interval?.start ?? cal.startOfDay(for: state.anchorDate)
+            end = interval?.end.addingTimeInterval(-1) ?? state.anchorDate
+            df.dateFormat = "yyyy-MM"
+            let m = df.string(from: start)
+            title = "每月（\(m)）"
+            fileTag = m
+        case .year:
+            let interval = cal.dateInterval(of: .year, for: state.anchorDate)
+            start = interval?.start ?? cal.startOfDay(for: state.anchorDate)
+            end = interval?.end.addingTimeInterval(-1) ?? state.anchorDate
+            df.dateFormat = "yyyy"
+            let y = df.string(from: start)
+            title = "每年（\(y)）"
+            fileTag = y
+        case .custom:
+            let s0 = min(state.customStart, state.customEnd)
+            let e0 = max(state.customStart, state.customEnd)
+            start = cal.startOfDay(for: s0)
+            let eStart = cal.startOfDay(for: e0)
+            end = cal.date(byAdding: .day, value: 1, to: eStart)?.addingTimeInterval(-1) ?? eStart
+            df.dateFormat = "yyyy-MM-dd"
+            let sStr = df.string(from: start)
+            let eStr = df.string(from: eStart)
+            title = "自訂區間（\(sStr) ～ \(eStr)）"
+            fileTag = "\(sStr)_to_\(eStr)"
+        }
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "forticlient-vpn-report-\(fileTag).html"
+        panel.allowedContentTypes = [.html]
+        panel.canCreateDirectories = true
+        NSApp.activate()
+        guard panel.runModal() == .OK, let destURL = panel.url else { return }
+
+        let report = model.statsStore.loadReport(start: start, end: end, title: title, calendar: cal)
+        let html = StatsReportExporter.html(for: report)
+        do {
+            try html.write(to: destURL, atomically: true, encoding: .utf8)
+            state.exportStatus = "已匯出：\(destURL.lastPathComponent)"
+            NSWorkspace.shared.open(destURL)
+        } catch {
+            state.exportStatus = "匯出失敗：\(error.localizedDescription)"
+        }
     }
 
     private func confirmClear() {

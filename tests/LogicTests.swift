@@ -232,6 +232,13 @@ enum LogicTests {
         expect(summary.today.vpnRxBytes == 1024 && summary.today.localRxBytes == 4096, "traffic bytes are summed")
         expect(summary.recentSessions.count == 1, "recent sessions lists the record")
 
+        let report = store.loadReport(start: start, end: end, title: "測試區間", calendar: cal)
+        expect(report.daily.count == 2, "midnight-crossing session produces 2 daily buckets")
+        let html = StatsReportExporter.html(for: report, generatedAt: now)
+        expect(html.contains("FortiClient VPN 使用統計報表"), "HTML report includes title")
+        expect(html.contains("測試區間"), "HTML report includes range title")
+        expect(html.contains("每日統計明細"), "HTML report includes daily table")
+
         store.clearAll()
         let cleared = store.loadSummary(now: now, calendar: cal)
         expect(cleared.today.sessionCount == 0 && cleared.recentSessions.isEmpty, "clearAll removes records")
