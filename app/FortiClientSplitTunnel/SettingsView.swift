@@ -4,16 +4,17 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
+    private let nav = SettingsNavState()
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 740, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "設定"
-        window.minSize = NSSize(width: 640, height: 480)
+        window.minSize = NSSize(width: 660, height: 500)
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)
@@ -26,10 +27,14 @@ final class SettingsWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func show(model: AppModel) {
+    func applyAppearance(_ appearance: NSAppearance?) {
+        window?.appearance = appearance
+    }
+
+    func show(model: AppModel, category: SettingsCategory = .general) {
         model.beginEditing()
-        let view = SettingsView(model: model)
-            .preferredColorScheme(.dark)
+        nav.selected = category
+        let view = SettingsView(model: model, nav: nav)
         window?.contentViewController = NSHostingController(rootView: view)
         window?.center()
         NSApp.activate()
@@ -38,12 +43,13 @@ final class SettingsWindowController: NSWindowController {
     }
 }
 
-private enum SettingsCategory: String, CaseIterable, Identifiable {
+enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
     case notifications
     case splitNetwork
     case testTargets
     case permissions
+    case shortcuts
     case diagnostics
     case about
 
@@ -55,7 +61,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
             return "基本功能"
         case .splitNetwork, .testTargets, .permissions:
             return "網路與權限"
-        case .diagnostics, .about:
+        case .shortcuts, .diagnostics, .about:
             return "App"
         }
     }
@@ -63,12 +69,13 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "通用"
-        case .notifications: return "提醒與警告"
+        case .notifications: return "提醒與保護"
         case .splitNetwork: return "分流網路"
         case .testTargets: return "連線測試"
         case .permissions: return "管理員權限"
+        case .shortcuts: return "鍵盤快速鍵"
         case .diagnostics: return "診斷與 Log"
-        case .about: return "關於與卸載"
+        case .about: return "關於"
         }
     }
 
@@ -79,6 +86,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .splitNetwork: return "arrow.triangle.branch"
         case .testTargets: return "checkmark.shield"
         case .permissions: return "lock.shield"
+        case .shortcuts: return "command"
         case .diagnostics: return "stethoscope"
         case .about: return "info.circle"
         }
@@ -91,6 +99,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .splitNetwork: return Color(red: 0.0, green: 0.76, blue: 0.68)
         case .testTargets: return Color(red: 0.22, green: 0.78, blue: 0.36)
         case .permissions: return Color(red: 0.56, green: 0.44, blue: 1.0)
+        case .shortcuts: return Color(red: 0.96, green: 0.38, blue: 0.62)
         case .diagnostics: return Color(red: 0.32, green: 0.68, blue: 1.0)
         case .about: return Color(red: 0.58, green: 0.62, blue: 0.70)
         }
@@ -98,25 +107,26 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var keywords: String {
         switch self {
-        case .general: return "通用 登入 啟動 開機 更新 版本"
-        case .notifications: return "提醒 警告 連線 斷線 彈窗 詢問"
-        case .splitNetwork: return "分流 網路 網段 CIDR DNS 內網"
-        case .testTargets: return "測試 目標 IP port TCP ping"
+        case .general: return "通用 登入 啟動 開機 更新 外觀 深色 淺色 系統 頻率"
+        case .notifications: return "提醒 警告 連線 斷線 彈窗 詢問 結束 保護 關閉"
+        case .splitNetwork: return "分流 網路 網段 CIDR DNS 內網 預設 重設"
+        case .testTargets: return "測試 目標 IP port TCP ping 頻率 間隔 檢查"
         case .permissions: return "權限 密碼 root sudo 免密碼"
+        case .shortcuts: return "快速鍵 快捷鍵 熱鍵 鍵盤 hotkey"
         case .diagnostics: return "診斷 Log 紀錄 資料夾 除錯"
         case .about: return "關於 版本 卸載 移除 GitHub 作者"
         }
     }
 }
 
-private final class SettingsNavState: ObservableObject {
+final class SettingsNavState: ObservableObject {
     @Published var selected: SettingsCategory = .general
     @Published var query = ""
 }
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @ObservedObject private var nav = SettingsNavState()
+    @ObservedObject var nav: SettingsNavState
 
     private let groups = ["基本功能", "網路與權限", "App"]
 
@@ -134,8 +144,8 @@ struct SettingsView: View {
             Divider().opacity(0.45)
             detailArea
         }
-        .frame(minWidth: 640, minHeight: 480)
-        .background(Color(red: 0.11, green: 0.12, blue: 0.14))
+        .frame(minWidth: 660, minHeight: 500)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var sidebar: some View {
@@ -159,7 +169,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 12)
             .padding(.top, 12)
 
@@ -187,7 +197,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: 210)
-        .background(Color(red: 0.14, green: 0.15, blue: 0.18).opacity(0.92))
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
     }
 
     private func sidebarRow(_ item: SettingsCategory) -> some View {
@@ -235,6 +245,8 @@ struct SettingsView: View {
                         testTargetsPane
                     case .permissions:
                         permissionsPane
+                    case .shortcuts:
+                        shortcutsPane
                     case .diagnostics:
                         diagnosticsPane
                     case .about:
@@ -274,11 +286,39 @@ struct SettingsView: View {
             }
 
             settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("外觀")
+                        .font(.body.weight(.medium))
+                    HStack(spacing: 12) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            appearancePreviewCard(mode)
+                        }
+                    }
+                    Text("僅影響 FortiClient 分流自己的視窗與面板，不影響整台 Mac。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+            }
+
+            settingsCard {
+                pickerRow(
+                    symbol: "clock.arrow.circlepath",
+                    color: .cyan,
+                    title: "自動檢查更新頻率",
+                    subtitle: "在背景檢查 GitHub Releases；發現新版時會在選單列提示。",
+                    selection: $model.draftUpdateFrequency
+                ) {
+                    ForEach(UpdateFrequency.allCases) { freq in
+                        Text(freq.title).tag(freq)
+                    }
+                }
+                Divider().opacity(0.35).padding(.leading, 38)
                 actionRow(
                     symbol: "arrow.triangle.2.circlepath",
                     color: .cyan,
-                    title: "自動檢查更新",
-                    subtitle: "啟動時與每小時會在背景檢查 GitHub Releases；發現新版時才提示。",
+                    title: "手動檢查更新",
+                    subtitle: model.updateNote ?? "目前版本：\(AppVersion.marketing)",
                     buttonTitle: model.updateChecking ? "檢查中…" : "立即檢查",
                     disabled: model.updateChecking || model.busy
                 ) {
@@ -290,22 +330,60 @@ struct SettingsView: View {
                         symbol: "arrow.down.circle.fill",
                         color: .orange,
                         title: "有新版本 \(offer.version)",
-                        subtitle: "目前版本為 \(AppVersion.marketing)。",
+                        subtitle: "點右側按鈕立即下載並打開安裝程式。",
                         buttonTitle: "下載並安裝",
                         disabled: model.busy
                     ) {
                         model.downloadUpdate()
                     }
-                } else if let note = model.updateNote {
-                    Divider().opacity(0.35).padding(.leading, 38)
-                    Text("更新狀態：\(note)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
                 }
             }
         }
+    }
+
+    private func appearancePreviewCard(_ mode: AppAppearanceMode) -> some View {
+        let selected = model.draftAppearance == mode
+        return Button {
+            model.draftAppearance = mode
+            model.onAppearanceChanged?(mode)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    if mode == .system {
+                        HStack(spacing: 0) {
+                            Color(red: 0.92, green: 0.93, blue: 0.96)
+                            Color(red: 0.14, green: 0.15, blue: 0.18)
+                        }
+                    } else if mode == .light {
+                        Color(red: 0.92, green: 0.93, blue: 0.96)
+                    } else {
+                        Color(red: 0.14, green: 0.15, blue: 0.18)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 3) {
+                            Circle().fill(Color.red.opacity(0.85)).frame(width: 5, height: 5)
+                            Circle().fill(Color.orange.opacity(0.85)).frame(width: 5, height: 5)
+                            Circle().fill(Color.green.opacity(0.85)).frame(width: 5, height: 5)
+                            Spacer()
+                        }
+                        RoundedRectangle(cornerRadius: 2).fill(Color.gray.opacity(0.35)).frame(width: 44, height: 5)
+                        RoundedRectangle(cornerRadius: 2).fill(Color.gray.opacity(0.25)).frame(width: 62, height: 5)
+                    }
+                    .padding(7)
+                }
+                .frame(width: 96, height: 58)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(selected ? Color(red: 0.04, green: 0.48, blue: 1.0) : Color.primary.opacity(0.15), lineWidth: selected ? 2.5 : 1)
+                )
+
+                Text(mode.title)
+                    .font(.caption.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color(red: 0.25, green: 0.62, blue: 1.0) : .secondary)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var notificationsPane: some View {
@@ -325,35 +403,70 @@ struct SettingsView: View {
                 subtitle: "當原本已連線的 VPN 突然中斷時跳出系統警告，避免未察覺斷線。",
                 isOn: $model.draftWarnDisconnect
             )
+            Divider().opacity(0.35).padding(.leading, 38)
+            toggleRow(
+                symbol: "shield.lefthalf.filled",
+                color: .blue,
+                title: "結束 App 前自動停用分流",
+                subtitle: "離開 App 時若分流仍在運作，會先將一般上網還原為全流量再結束。",
+                isOn: $model.draftRestoreOnQuit
+            )
         }
     }
 
     private var splitNetworkPane: some View {
         VStack(alignment: .leading, spacing: 14) {
             settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    rowHeader(
-                        symbol: "network",
-                        color: .teal,
-                        title: "內網網段（CIDR）",
-                        subtitle: "這些網段走公司 VPN，其餘流量走家裡網路。一行一個，例如 192.168.10.0/24。"
+                toggleRow(
+                    symbol: "square.stack.3d.up",
+                    color: .teal,
+                    title: "包含 10.0.0.0/8 私有網段",
+                    subtitle: "快速加入或移除整個 10.x 內網區段（注意 Docker/Tailscale 可能使用）。",
+                    isOn: Binding(
+                        get: { model.hasDraftCIDR("10.0.0.0/8") },
+                        set: { model.setDraftCIDR("10.0.0.0/8", enabled: $0) }
                     )
+                )
+                Divider().opacity(0.35).padding(.leading, 38)
+                toggleRow(
+                    symbol: "square.stack.3d.up",
+                    color: .teal,
+                    title: "包含 172.16.0.0/12 私有網段",
+                    subtitle: "快速加入或移除 172.16–172.31 內網區段。",
+                    isOn: Binding(
+                        get: { model.hasDraftCIDR("172.16.0.0/12") },
+                        set: { model.setDraftCIDR("172.16.0.0/12", enabled: $0) }
+                    )
+                )
+            }
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        rowHeader(
+                            symbol: "network",
+                            color: .teal,
+                            title: "內網網段（CIDR）",
+                            subtitle: "這些網段走公司 VPN，其餘流量走家裡網路。一行一個。"
+                        )
+                        Spacer()
+                        Button("恢復預設網段") {
+                            model.resetDefaultCIDRs()
+                        }
+                        .buttonStyle(.bordered)
+                    }
                     TextEditor(text: $model.draftCIDRs)
                         .font(.system(.body, design: .monospaced))
                         .frame(height: 110)
                         .padding(6)
-                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.14), lineWidth: 1))
 
                     ForEach(homeWarnings, id: \.self) { warning in
                         Text(warning)
                             .font(.callout)
                             .foregroundStyle(.orange)
                     }
-
-                    Text("10.0.0.0/8 與 172.16.0.0/12 範圍很大。Docker、Tailscale 或其他 VPN 若用到這些網段，流量會走公司 VPN。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 .padding(14)
 
@@ -371,22 +484,50 @@ struct SettingsView: View {
     }
 
     private var testTargetsPane: some View {
-        settingsCard {
-            VStack(alignment: .leading, spacing: 10) {
-                rowHeader(
-                    symbol: "dot.radiowaves.left.and.right",
-                    color: .green,
-                    title: "內網測試目標",
-                    subtitle: "一行一個 IP 或 IP:port（例如 192.168.10.69:5938）。有指定 port 時只測 TCP，不發送 ping。"
-                )
-                TextEditor(text: $model.draftTargets)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(height: 90)
-                    .padding(6)
-                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        VStack(alignment: .leading, spacing: 14) {
+            settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    rowHeader(
+                        symbol: "dot.radiowaves.left.and.right",
+                        color: .green,
+                        title: "內網測試目標",
+                        subtitle: "一行一個 IP 或 IP:port（例如 192.168.10.69:5938）。有指定 port 時只測 TCP，不發送 ping。"
+                    )
+                    TextEditor(text: $model.draftTargets)
+                        .font(.system(.body, design: .monospaced))
+                        .frame(height: 90)
+                        .padding(6)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                }
+                .padding(14)
             }
-            .padding(14)
+
+            settingsCard {
+                pickerRow(
+                    symbol: "timer",
+                    color: .blue,
+                    title: "路由狀態偵測頻率",
+                    subtitle: "每隔幾秒掃描一次路由表與 VPN 連線狀態。",
+                    selection: $model.draftPollInterval
+                ) {
+                    Text("每 3 秒").tag(3)
+                    Text("每 5 秒（預設）").tag(5)
+                    Text("每 10 秒（省電）").tag(10)
+                }
+                Divider().opacity(0.35).padding(.leading, 38)
+                pickerRow(
+                    symbol: "heart.text.square",
+                    color: .green,
+                    title: "連線健康檢查間隔",
+                    subtitle: "背景測試外網、DNS 與內網目標的間隔時間。",
+                    selection: $model.draftHealthInterval
+                ) {
+                    Text("每 15 秒").tag(15)
+                    Text("每 30 秒（預設）").tag(30)
+                    Text("每 60 秒").tag(60)
+                }
+            }
         }
     }
 
@@ -413,6 +554,68 @@ struct SettingsView: View {
                     .padding(.vertical, 10)
             }
         }
+    }
+
+    private var shortcutsPane: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            settingsCard {
+                toggleRow(
+                    symbol: "arrow.triangle.swap",
+                    color: .pink,
+                    title: "啟用「切換分流」全域快速鍵",
+                    subtitle: "在任何 App 中按快速鍵就能啟用或停用分流（無需額外輔助使用權限）。",
+                    isOn: $model.draftToggleSplitHotKey.enabled
+                )
+                Divider().opacity(0.35).padding(.leading, 38)
+                hotKeyRow(
+                    title: "切換分流快速鍵",
+                    binding: $model.draftToggleSplitHotKey,
+                    defaultBinding: .defaultToggleSplit
+                )
+            }
+
+            settingsCard {
+                toggleRow(
+                    symbol: "menubar.rectangle",
+                    color: .blue,
+                    title: "啟用「打開／收合面板」全域快速鍵",
+                    subtitle: "在任何畫面一鍵叫出或關閉選單列面板。",
+                    isOn: $model.draftTogglePopoverHotKey.enabled
+                )
+                Divider().opacity(0.35).padding(.leading, 38)
+                hotKeyRow(
+                    title: "打開面板快速鍵",
+                    binding: $model.draftTogglePopoverHotKey,
+                    defaultBinding: .defaultTogglePopover
+                )
+            }
+
+            Text("點擊快速鍵按鈕後直接按下包含 ⌘、⌥ 或 ⌃ 的組合鍵即可錄製，按 Esc 取消。記得按右下角「儲存設定」生效。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func hotKeyRow(
+        title: String,
+        binding: Binding<HotKeyBinding>,
+        defaultBinding: HotKeyBinding
+    ) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.callout)
+                .padding(.leading, 38)
+            Spacer()
+            HotKeyRecorderButton(binding: binding)
+            Button("重設") {
+                var next = defaultBinding
+                next.enabled = binding.wrappedValue.enabled
+                binding.wrappedValue = next
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(14)
     }
 
     private var diagnosticsPane: some View {
@@ -455,19 +658,146 @@ struct SettingsView: View {
     }
 
     private var aboutPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "FortiClient 分流"
+        let repoURL = URL(string: "https://github.com/trong42/forticlient-split-tunnel")!
+        let releasesURL = URL(string: "https://github.com/trong42/forticlient-split-tunnel/releases")!
+        let mailURL = URL(string: "mailto:trong42@gmail.com")!
+
+        return VStack(alignment: .leading, spacing: 16) {
             settingsCard {
-                actionRow(
-                    symbol: "info.circle.fill",
-                    color: .gray,
-                    title: "關於 FortiClient 分流",
-                    subtitle: "版本 \(AppVersion.display) · © 2026 Ting Rong（MIT License）",
-                    buttonTitle: "打開關於視窗",
-                    disabled: false
-                ) {
-                    AppDelegate.shared?.showAbout(nil)
+                VStack(spacing: 10) {
+                    if let icon = NSApp.applicationIconImage {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 72, height: 72)
+                    }
+                    Text(displayName)
+                        .font(.title2.weight(.bold))
+                    Text("版本 \(AppVersion.marketing)（Build \(AppVersion.build)）")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text("讓公司內網流量走 FortiClient VPN，\n一般上網走這台 Mac 自己的網路。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+
+                    HStack(spacing: 10) {
+                        Button("打開設定檔") {
+                            NSWorkspace.shared.activateFileViewerSelecting([model.store.configURL])
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("打開 Log 資料夾") {
+                            model.openLogFolder()
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("在 GitHub 上查看") {
+                            NSWorkspace.shared.open(repoURL)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(Color(red: 0.25, green: 0.62, blue: 1.0))
+
+                        Button("版本更新紀錄") {
+                            NSWorkspace.shared.open(releasesURL)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(Color(red: 0.25, green: 0.62, blue: 1.0))
+                    }
+                    .padding(.top, 4)
+
+                    HStack(spacing: 6) {
+                        Text("© 2026 Ting Rong · MIT License")
+                        Text("·")
+                        Link("trong42@gmail.com", destination: mailURL)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
                 }
-                Divider().opacity(0.35).padding(.leading, 38)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 22)
+                .padding(.horizontal, 16)
+            }
+
+            Text("更新")
+                .font(.headline)
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    pickerRow(
+                        symbol: "clock.arrow.circlepath",
+                        color: .cyan,
+                        title: "自動檢查更新",
+                        subtitle: "在背景定期檢查 GitHub Releases；發現新版時會在選單列提示。",
+                        selection: $model.draftUpdateFrequency
+                    ) {
+                        ForEach(UpdateFrequency.allCases) { freq in
+                            Text(freq.title).tag(freq)
+                        }
+                    }
+
+                    Divider().opacity(0.35).padding(.leading, 14)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let offer = model.updateOffer {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .foregroundStyle(.orange)
+                                Text("發現新版本 \(offer.version)（目前為 \(AppVersion.marketing)）")
+                                    .font(.callout)
+                            }
+                            HStack(spacing: 10) {
+                                Button("下載並安裝 \(offer.version)") {
+                                    model.downloadUpdate()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.busy)
+                                Button(model.updateChecking ? "檢查中…" : "重新檢查") {
+                                    model.checkForUpdate(interactive: true)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(model.updateChecking || model.busy)
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                Image(systemName: model.updateNote == "檢查失敗" ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                    .foregroundStyle(model.updateNote == "檢查失敗" ? .orange : .green)
+                                Text(model.updateNote == "檢查失敗" ? "檢查更新失敗，請稍後再試。" : "你已是最新版本。")
+                                    .font(.callout)
+                            }
+                            Button(model.updateChecking ? "檢查中…" : "立即檢查") {
+                                model.checkForUpdate(interactive: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(model.updateChecking || model.busy)
+                        }
+
+                        if let lastCheck = model.lastUpdateCheck {
+                            Text("上次檢查：\(Self.checkTimeFormatter.string(from: lastCheck))")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+
+            Text("選單列狀態圖例")
+                .font(.headline)
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    legendRow(StatusIcon.color(for: .vpnDown), "灰點", "VPN 未連線")
+                    legendRow(StatusIcon.color(for: .fullTunnel), "橘點", "VPN 已連，一般上網仍走公司隧道")
+                    legendRow(StatusIcon.color(for: .healthy), "綠點", "分流運作中")
+                    legendRow(StatusIcon.color(for: .needsReapply), "紅點", "路由被改回或檢查失敗")
+                }
+                .padding(14)
+            }
+
+            settingsCard {
                 actionRow(
                     symbol: "trash",
                     color: .red,
@@ -482,6 +812,29 @@ struct SettingsView: View {
             }
         }
     }
+
+    private func legendRow(_ nsColor: NSColor, _ name: String, _ desc: String) -> some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color(nsColor: nsColor))
+                .frame(width: 9, height: 9)
+                .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
+            Text(name)
+                .font(.callout.weight(.medium))
+                .frame(width: 36, alignment: .leading)
+            Text(desc)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private static let checkTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_Hant_TW")
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f
+    }()
 
     // MARK: - Bottom Bar
 
@@ -516,10 +869,10 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.055))
+                .fill(Color.primary.opacity(0.05))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                 )
         )
     }
@@ -556,6 +909,26 @@ struct SettingsView: View {
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+        }
+        .padding(14)
+    }
+
+    private func pickerRow<SelectionValue: Hashable, Content: View>(
+        symbol: String,
+        color: Color,
+        title: String,
+        subtitle: String,
+        selection: Binding<SelectionValue>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            rowHeader(symbol: symbol, color: color, title: title, subtitle: subtitle)
+            Spacer(minLength: 12)
+            Picker("", selection: selection) {
+                content()
+            }
+            .labelsHidden()
+            .frame(width: 150)
         }
         .padding(14)
     }

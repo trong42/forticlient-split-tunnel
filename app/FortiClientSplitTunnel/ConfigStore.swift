@@ -1,5 +1,55 @@
 import Foundation
 
+enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "跟隨系統"
+        case .light: return "淺色"
+        case .dark: return "深色"
+        }
+    }
+}
+
+enum UpdateFrequency: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off
+    case hourly
+    case daily
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "關閉"
+        case .hourly: return "每小時"
+        case .daily: return "每天"
+        }
+    }
+
+    var intervalSeconds: TimeInterval? {
+        switch self {
+        case .off: return nil
+        case .hourly: return 3600
+        case .daily: return 86400
+        }
+    }
+}
+
+struct HotKeyBinding: Codable, Equatable, Sendable {
+    var enabled: Bool
+    var keyCode: UInt32
+    var modifiers: UInt32
+
+    // kVK_ANSI_S = 1, kVK_ANSI_V = 9; cmdKey(256) | optionKey(2048) | controlKey(4096) = 6400
+    static let defaultToggleSplit = HotKeyBinding(enabled: false, keyCode: 1, modifiers: 6400)
+    static let defaultTogglePopover = HotKeyBinding(enabled: false, keyCode: 9, modifiers: 6400)
+}
+
 struct AppConfig: Codable, Equatable, Sendable {
     var internalCidrs: [String]
     var pinVpnDns: Bool
@@ -7,6 +57,13 @@ struct AppConfig: Codable, Equatable, Sendable {
     var launchAtLogin: Bool
     var askOnVpnConnect: Bool = true
     var warnOnVpnDisconnect: Bool = true
+    var appearance: AppAppearanceMode = .dark
+    var updateFrequency: UpdateFrequency = .hourly
+    var pollIntervalSeconds: Int = 5
+    var healthIntervalSeconds: Int = 30
+    var restoreOnQuit: Bool = true
+    var toggleSplitHotKey: HotKeyBinding = .defaultToggleSplit
+    var togglePopoverHotKey: HotKeyBinding = .defaultTogglePopover
 
     static let `default` = AppConfig(
         internalCidrs: ["10.0.0.0/8", "172.16.0.0/12", "192.168.10.0/24", "192.168.17.0/24"],
@@ -43,7 +100,14 @@ struct ConfigStore {
                 targets: file.targets ?? [],
                 launchAtLogin: file.launchAtLogin ?? true,
                 askOnVpnConnect: file.askOnVpnConnect ?? true,
-                warnOnVpnDisconnect: file.warnOnVpnDisconnect ?? true
+                warnOnVpnDisconnect: file.warnOnVpnDisconnect ?? true,
+                appearance: file.appearance ?? .dark,
+                updateFrequency: file.updateFrequency ?? .hourly,
+                pollIntervalSeconds: [3, 5, 10].contains(file.pollIntervalSeconds ?? 5) ? (file.pollIntervalSeconds ?? 5) : 5,
+                healthIntervalSeconds: [15, 30, 60].contains(file.healthIntervalSeconds ?? 30) ? (file.healthIntervalSeconds ?? 30) : 30,
+                restoreOnQuit: file.restoreOnQuit ?? true,
+                toggleSplitHotKey: file.toggleSplitHotKey ?? .defaultToggleSplit,
+                togglePopoverHotKey: file.togglePopoverHotKey ?? .defaultTogglePopover
             )
             switch ConfigText.parseCIDRs(config.internalCidrs.joined(separator: "\n")) {
             case .failure(let issue):
@@ -88,6 +152,13 @@ private struct FileConfig: Codable {
     var launchAtLogin: Bool?
     var askOnVpnConnect: Bool?
     var warnOnVpnDisconnect: Bool?
+    var appearance: AppAppearanceMode?
+    var updateFrequency: UpdateFrequency?
+    var pollIntervalSeconds: Int?
+    var healthIntervalSeconds: Int?
+    var restoreOnQuit: Bool?
+    var toggleSplitHotKey: HotKeyBinding?
+    var togglePopoverHotKey: HotKeyBinding?
 }
 
 private struct DesiredFile: Codable {

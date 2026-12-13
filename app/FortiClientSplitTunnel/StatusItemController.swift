@@ -19,12 +19,19 @@ final class StatusItemController: NSObject {
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(
-            rootView: StatusPanel(model: model, navigation: navigation).preferredColorScheme(.dark)
+            rootView: StatusPanel(model: model, navigation: navigation)
         )
 
         navigation.onDesiredHeight = { [weak self] height in
             self?.resizePopover(to: height)
         }
+        model.onTogglePopoverHotKey = { [weak self] in
+            self?.togglePopover(nil)
+        }
+        model.onAppearanceChanged = { [weak self] mode in
+            self?.applyAppearance(mode)
+        }
+        applyAppearance(model.config.appearance)
 
         if let button = item.button {
             button.imagePosition = .imageOnly
@@ -38,6 +45,17 @@ final class StatusItemController: NSObject {
         }
         model.onVpnConnected = { [weak self] in self?.showPopover() }
         render()
+    }
+
+    private func applyAppearance(_ mode: AppAppearanceMode) {
+        let appearance: NSAppearance?
+        switch mode {
+        case .system: appearance = nil
+        case .light: appearance = NSAppearance(named: .aqua)
+        case .dark: appearance = NSAppearance(named: .darkAqua)
+        }
+        popover.appearance = appearance
+        SettingsWindowController.shared.applyAppearance(appearance)
     }
 
     private func showPopover() {

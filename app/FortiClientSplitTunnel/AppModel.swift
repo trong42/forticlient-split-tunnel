@@ -35,6 +35,13 @@ final class AppModel: ObservableObject {
     @Published var draftLaunch = true
     @Published var draftAsk = true
     @Published var draftWarnDisconnect = true
+    @Published var draftAppearance: AppAppearanceMode = .dark
+    @Published var draftUpdateFrequency: UpdateFrequency = .hourly
+    @Published var draftPollInterval = 5
+    @Published var draftHealthInterval = 30
+    @Published var draftRestoreOnQuit = true
+    @Published var draftToggleSplitHotKey = HotKeyBinding.defaultToggleSplit
+    @Published var draftTogglePopoverHotKey = HotKeyBinding.defaultTogglePopover
     @Published var passwordlessEnabled = false
     @Published var passwordlessMessage = ""
     @Published var statsSummary = StatsSummary.empty
@@ -42,10 +49,13 @@ final class AppModel: ObservableObject {
     @Published var splitStartedAt: Date?
     /// VPN 剛連上、仍是全流量時呼叫，用來打開選單列面板。
     var onVpnConnected: (() -> Void)?
+    var onAppearanceChanged: ((AppAppearanceMode) -> Void)?
+    var onTogglePopoverHotKey: (() -> Void)?
     @Published var formError: String?
     @Published var updateOffer: UpdateOffer?
     @Published var updateChecking = false
     @Published var updateNote: String?
+    @Published var lastUpdateCheck: Date?
 
     let store: ConfigStore
     let statsStore: StatsStore
@@ -83,26 +93,18 @@ final class AppModel: ObservableObject {
             loginItemMessage = LoginItem.setEnabled(true)
             AppLog.event("login item: \(loginItemMessage)")
         }
-        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.pollRoutes(health: .ifDue)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        reschedulePollTimer()
         pollRoutes(health: .now)
         writeStatus()
         refreshPasswordlessStatus()
         refreshStats()
+        setupHotKeys()
+        onAppearanceChanged?(config.appearance)
         if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
-            checkForUpdate(interactive: false)
-            let hourly = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    self?.checkForUpdate(interactive: false)
-                }
+            if config.updateFrequency != .off {
+                checkForUpdate(interactive: false)
             }
-            RunLoop.main.add(hourly, forMode: .common)
-            self.updateTimer = hourly
+            rescheduleUpdateTimer()
         }
     }
 
@@ -115,6 +117,7 @@ final class AppModel: ObservableObject {
         Task {
             let result = await UpdateClient.lookup(current: current)
             updateChecking = false
+            lastUpdateCheck = Date()
             switch result {
             case .offer(let offer):
                 updateOffer = offer
@@ -301,6 +304,15 @@ final class AppModel: ObservableObject {
             lastAction = "設定已儲存。"
         }
         recompute()
+        reschedulePollTimer()
+        if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
+            rescheduleUpdateTimer()
+        }
+        GlobalHotKeyManager.shared.apply(
+            toggleSplit: newConfig.toggleSplitHotKey,
+            togglePopover: newConfig.togglePopoverHotKey
+        )
+        onAppearanceChanged?(newConfig.appearance)
         pollRoutes(health: .now)
     }
 
@@ -311,8 +323,41 @@ final class AppModel: ObservableObject {
         draftLaunch = config.launchAtLogin
         draftAsk = config.askOnVpnConnect
         draftWarnDisconnect = config.warnOnVpnDisconnect
+        draftAppearance = config.appearance
+        draftUpdateFrequency = config.updateFrequency
+        draftPollInterval = config.pollIntervalSeconds
+        draftHealthInterval = config.healthIntervalSeconds
+        draftRestoreOnQuit = config.restoreOnQuit
+        draftToggleSplitHotKey = config.toggleSplitHotKey
+        draftTogglePopoverHotKey = config.togglePopoverHotKey
         refreshPasswordlessStatus()
         formError = nil
+    }
+
+    func resetDefaultCIDRs() {
+        draftCIDRs = ConfigText.format(AppConfig.default.internalCidrs)
+    }
+
+    func hasDraftCIDR(_ cidr: String) -> Bool {
+        draftCIDRs
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .contains(cidr)
+    }
+
+    func setDraftCIDR(_ cidr: String, enabled: Bool) {
+        var lines = draftCIDRs
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if enabled {
+            if !lines.contains(cidr) {
+                lines.insert(cidr, at: 0)
+            }
+        } else {
+            lines.removeAll { $0 == cidr }
+        }
+        draftCIDRs = lines.joined(separator: "\n")
     }
 
     func saveDraft() {
@@ -341,8 +386,68 @@ final class AppModel: ObservableObject {
             targets: targets,
             launchAtLogin: draftLaunch,
             askOnVpnConnect: draftAsk,
-            warnOnVpnDisconnect: draftWarnDisconnect
+            warnOnVpnDisconnect: draftWarnDisconnect,
+            appearance: draftAppearance,
+            updateFrequency: draftUpdateFrequency,
+            pollIntervalSeconds: draftPollInterval,
+            healthIntervalSeconds: draftHealthInterval,
+            restoreOnQuit: draftRestoreOnQuit,
+            toggleSplitHotKey: draftToggleSplitHotKey,
+            togglePopoverHotKey: draftTogglePopoverHotKey
         ))
+    }
+
+    private func reschedulePollTimer() {
+        timer?.invalidate()
+        let interval = TimeInterval(max(3, config.pollIntervalSeconds))
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.pollRoutes(health: .ifDue)
+            }
+        }
+        RunLoop.main.add(newTimer, forMode: .common)
+        timer = newTimer
+    }
+
+    private func rescheduleUpdateTimer() {
+        updateTimer?.invalidate()
+        updateTimer = nil
+        guard let interval = config.updateFrequency.intervalSeconds else { return }
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkForUpdate(interactive: false)
+            }
+        }
+        RunLoop.main.add(newTimer, forMode: .common)
+        updateTimer = newTimer
+    }
+
+    private func setupHotKeys() {
+        let manager = GlobalHotKeyManager.shared
+        manager.onToggleSplit = { [weak self] in
+            self?.toggleSplitFromHotKey()
+        }
+        manager.onTogglePopover = { [weak self] in
+            self?.onTogglePopoverHotKey?()
+        }
+        manager.apply(
+            toggleSplit: config.toggleSplitHotKey,
+            togglePopover: config.togglePopoverHotKey
+        )
+    }
+
+    private func toggleSplitFromHotKey() {
+        guard !busy else { return }
+        if !snapshot.vpnUp {
+            alert = "請先連上 FortiClient，再切換分流。"
+            onTogglePopoverHotKey?()
+            return
+        }
+        if snapshot.splitApplied(config: config) {
+            disableSplit()
+        } else {
+            enableSplit()
+        }
     }
 
     func openLogFolder() {
@@ -459,7 +564,7 @@ final class AppModel: ObservableObject {
             if force { healthPending = true }
             return
         }
-        if !force, let lastHealth, Date().timeIntervalSince(lastHealth) < 30 { return }
+        if !force, let lastHealth, Date().timeIntervalSince(lastHealth) < TimeInterval(config.healthIntervalSeconds) { return }
         if force, let lastHealth, Date().timeIntervalSince(lastHealth) < 5 { return }
         startHealth()
     }
@@ -505,7 +610,7 @@ final class AppModel: ObservableObject {
 
     /// 結束前是否需要先停用分流。會重新讀一次路由，不用 5 秒前的快照。
     func needsRestoreBeforeQuit() -> Bool {
-        if skipRestoreOnQuit { return false }
+        if skipRestoreOnQuit || !config.restoreOnQuit { return false }
         let snap = RouteMonitor.capture(config: config)
         snapshot = snap
         guard snap.vpnUp else { return false }

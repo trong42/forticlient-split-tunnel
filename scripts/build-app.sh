@@ -186,6 +186,7 @@ xcrun swiftc \
   -framework AppKit \
   -framework SwiftUI \
   -framework ServiceManagement \
+  -framework Carbon \
   -lsqlite3 \
   -o "$APP/Contents/MacOS/$BUNDLE_EXEC" \
   "$SRC"/*.swift

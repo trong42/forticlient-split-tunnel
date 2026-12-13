@@ -52,11 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showAbout(_ sender: Any?) {
-        AboutWindowController.shared.show(configURL: model.store.configURL)
+        SettingsWindowController.shared.show(model: model, category: .about)
     }
 
     @objc func showSettings(_ sender: Any?) {
-        SettingsWindowController.shared.show(model: model)
+        SettingsWindowController.shared.show(model: model, category: .general)
     }
 
     private func installAppMenu() {
