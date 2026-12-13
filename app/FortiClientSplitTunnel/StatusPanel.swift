@@ -242,14 +242,14 @@ private struct SectionPages: View {
             case .vpnDown:
                 actionRow("啟用分流", enabled: false) { model.enableSplit() }
                 if model.desiredEnabled {
-                    actionRow("停止自動重套", enabled: !model.busy) { model.stopAutoReapply() }
+                    actionRow("不再提醒", enabled: !model.busy) { model.stopAutoReapply() }
                 }
             case .fullTunnel:
                 actionRow("啟用分流", enabled: !model.busy) { model.enableSplit() }
             case .needsReapply:
                 actionRow("重新套用", enabled: !model.busy) { model.reapply() }
                 actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
-                actionRow("停止自動重套", enabled: !model.busy) { model.stopAutoReapply() }
+                actionRow("不再提醒", enabled: !model.busy) { model.stopAutoReapply() }
             case .healthy:
                 actionRow("停用分流", enabled: !model.busy) { model.disableSplit() }
             case .checkFailed:

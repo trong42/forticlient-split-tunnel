@@ -33,6 +33,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
     }
 
+    /// 結束前若分流還在，先停用；取消或失敗就不結束。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if statusController == nil { return .terminateNow }
+        if model.busy {
+            model.alert = "目前有動作在進行，請等它完成再結束。"
+            return .terminateCancel
+        }
+        guard model.needsRestoreBeforeQuit() else { return .terminateNow }
+        model.restoreBeforeQuit { ok in
+            NSApp.reply(toApplicationShouldTerminate: ok)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
     }

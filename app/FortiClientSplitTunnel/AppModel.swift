@@ -43,7 +43,9 @@ final class AppModel: ObservableObject {
     private var healthPending = false
     private var lastHealth: Date?
     private var seenRoute = false
-    private var autoPromptArmed = true
+    private var adoptedLaunchState = false
+    /// 卸載會自己還原路由，結束時不必再跑一次 off。
+    var skipRestoreOnQuit = false
     private let iso: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -56,7 +58,8 @@ final class AppModel: ObservableObject {
         let loaded = store.loadConfig()
         config = loaded.0
         alert = loaded.1
-        desiredEnabled = store.loadDesired()
+        // 不沿用上次的開關：每次啟動都從「未啟用」開始，要按「啟用分流」才會改路由。
+        desiredEnabled = false
     }
 
     func start() {
@@ -146,6 +149,15 @@ final class AppModel: ObservableObject {
             routeInFlight = false
             seenRoute = true
             snapshot = snap
+            if !adoptedLaunchState {
+                adoptedLaunchState = true
+                // 啟動時若分流已經在（例如上次被強制結束），沿用為「已啟用」，才能停用或在被改回時提醒。
+                if snap.splitApplied(config: config) {
+                    desiredEnabled = true
+                    lastAction = "啟動時偵測到分流已在運作。"
+                    AppLog.event("啟動時偵測到分流已套用")
+                }
+            }
             if noteVPN {
                 lastAction = snap.vpnUp ? "VPN 已連線。" : "VPN 未連線。"
             }
@@ -176,7 +188,7 @@ final class AppModel: ObservableObject {
 
     func stopAutoReapply() {
         setDesired(false)
-        lastAction = "已停止自動重套。目前路由沒有改動。"
+        lastAction = "已不再提醒。目前路由沒有改動。"
         recompute()
         writeStatus()
     }
@@ -344,6 +356,7 @@ final class AppModel: ObservableObject {
                 alert = error.message
             case .success(let output):
                 AppLog.event("卸載完成\n\(output)")
+                skipRestoreOnQuit = true
                 NSApp.terminate(nil)
             }
         }
@@ -394,12 +407,8 @@ final class AppModel: ObservableObject {
     }
 
     private func setDesired(_ enabled: Bool) {
+        // 只記在記憶體，不寫檔，避免下次啟動自動套用。
         desiredEnabled = enabled
-        do {
-            try store.saveDesired(enabled)
-        } catch {
-            alert = "無法記住開關狀態：\(error.localizedDescription)"
-        }
     }
 
     private func scheduleHealth(force: Bool) {
@@ -440,10 +449,47 @@ final class AppModel: ObservableObject {
             phase = newPhase
             headline = newHeadline
         }
-        if newPhase != .needsReapply {
-            autoPromptArmed = true
-        } else {
-            maybeAutoPrompt()
+    }
+
+    /// 結束前是否需要先停用分流。會重新讀一次路由，不用 5 秒前的快照。
+    func needsRestoreBeforeQuit() -> Bool {
+        if skipRestoreOnQuit { return false }
+        let snap = RouteMonitor.capture(config: config)
+        snapshot = snap
+        guard snap.vpnUp else { return false }
+        return desiredEnabled || snap.splitApplied(config: config)
+    }
+
+    /// 結束前停用分流。成功才回傳 true；取消或失敗則留在 App 裡。
+    func restoreBeforeQuit(_ done: @escaping @MainActor (Bool) -> Void) {
+        guard let script = AppPaths.script("forticlient-split-tunnel") else {
+            alert = "找不到分流腳本，無法停用分流，App 沒有結束。"
+            done(false)
+            return
+        }
+        busy = true
+        busyText = "結束前停用分流，正在等待管理員密碼…"
+        alert = nil
+        let shell = "SUDO_USER=\(PrivilegeRunner.shQuote(NSUserName())) \(PrivilegeRunner.shQuote(script.path)) off --config \(PrivilegeRunner.shQuote(store.configURL.path))"
+        AppLog.event("結束前停用分流")
+        NSApp.activate()
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                PrivilegeRunner.run(command: shell)
+            }.value
+            busy = false
+            switch result {
+            case .success(let output):
+                AppLog.event("結束前停用分流 成功\n\(output)")
+                setDesired(false)
+                writeStatus()
+                done(true)
+            case .failure(let error):
+                AppLog.event("結束前停用分流 失敗\n\(error.logText)")
+                alert = "分流沒有停用，App 沒有結束。\(error.message)"
+                writeStatus()
+                done(false)
+            }
         }
     }
 
@@ -459,7 +505,7 @@ final class AppModel: ObservableObject {
     private func deriveHeadline(_ phase: StatusPhase) -> String {
         switch phase {
         case .vpnDown:
-            return desiredEnabled ? "VPN 未連線。連上後會要求重新套用。" : "VPN 未連線"
+            return desiredEnabled ? "VPN 未連線。連上後請按「重新套用」。" : "VPN 未連線"
         case .fullTunnel:
             return "VPN 已連線，一般上網正走公司隧道"
         case .needsReapply:
@@ -469,12 +515,6 @@ final class AppModel: ObservableObject {
         case .checkFailed:
             return "分流已套用，但有檢查失敗"
         }
-    }
-
-    private func maybeAutoPrompt() {
-        guard seenRoute, autoPromptArmed, !busy, desiredEnabled, snapshot.vpnUp else { return }
-        autoPromptArmed = false
-        run(command: "on", desiredOnSuccess: true, reason: "自動重新套用")
     }
 
     private func writeStatus() {
