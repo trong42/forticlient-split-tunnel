@@ -12,7 +12,7 @@ final class StatusItemController: NSObject {
 
     init(model: AppModel) {
         self.model = model
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: 28)
         super.init()
 
         popover.contentSize = NSSize(width: 360, height: 540)
