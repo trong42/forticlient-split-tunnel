@@ -50,7 +50,8 @@ enum UninstallPlan {
           *) exit 1 ;;
         esac
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$FST_BUNDLE" || true
-        rm -rf -- "$FST_BUNDLE" "$FST_SUPPORT" "$FST_LOGS"
+        rm -f /etc/sudoers.d/forticlient-split-tunnel
+        rm -rf -- "$FST_BUNDLE" "$FST_SUPPORT" "$FST_LOGS" "/Library/Application Support/FortiClientSplitTunnel"
         """#
     }
 

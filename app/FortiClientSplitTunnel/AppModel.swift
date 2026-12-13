@@ -34,6 +34,8 @@ final class AppModel: ObservableObject {
     @Published var draftPin = true
     @Published var draftLaunch = true
     @Published var draftAsk = true
+    @Published var passwordlessEnabled = false
+    @Published var passwordlessMessage = ""
     /// VPN 剛連上、仍是全流量時呼叫，用來打開選單列面板。
     var onVpnConnected: (() -> Void)?
     @Published var formError: String?
@@ -79,6 +81,7 @@ final class AppModel: ObservableObject {
         self.timer = timer
         pollRoutes(health: .now)
         writeStatus()
+        refreshPasswordlessStatus()
         if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
             checkForUpdate(interactive: false)
         }
@@ -152,6 +155,10 @@ final class AppModel: ObservableObject {
             routeInFlight = false
             seenRoute = true
             snapshot = snap
+            if !snap.vpnUp, desiredEnabled {
+                // VPN 已經斷開，這輪分流結束；下次重連會當成新連線，從未啟用開始。
+                desiredEnabled = false
+            }
             if !adoptedLaunchState {
                 adoptedLaunchState = true
                 // 啟動時若分流已經在（例如上次被強制結束），沿用為「已啟用」，才能停用或在被改回時提醒。
@@ -272,6 +279,7 @@ final class AppModel: ObservableObject {
         draftPin = config.pinVpnDns
         draftLaunch = config.launchAtLogin
         draftAsk = config.askOnVpnConnect
+        refreshPasswordlessStatus()
         formError = nil
     }
 
@@ -378,17 +386,14 @@ final class AppModel: ObservableObject {
             return
         }
         busy = true
-        busyText = "正在等待管理員密碼…"
+        busyText = passwordlessEnabled ? "正在執行分流作業…" : "正在等待管理員密碼…"
         alert = nil
         let configPath = store.configURL.path
         let user = NSUserName()
-        let shell = "SUDO_USER=\(PrivilegeRunner.shQuote(user)) \(PrivilegeRunner.shQuote(script.path)) \(command) --config \(PrivilegeRunner.shQuote(configPath))"
         AppLog.event("\(reason)")
         NSApp.activate()
         Task {
-            let result = await Task.detached(priority: .utility) {
-                PrivilegeRunner.run(command: shell)
-            }.value
+            let result = await executeSplitScript(script: script, command: command, configPath: configPath, user: user)
             finish(result, command: command, desiredOnSuccess: desiredOnSuccess, reason: reason)
         }
     }
@@ -449,7 +454,7 @@ final class AppModel: ObservableObject {
     private func recompute() {
         let newPhase = derivePhase()
         let newHeadline = deriveHeadline(newPhase)
-        if phase == .vpnDown, newPhase == .fullTunnel, config.askOnVpnConnect {
+        if phase == .vpnDown, (newPhase == .fullTunnel || newPhase == .needsReapply), config.askOnVpnConnect {
             lastAction = "VPN 已連線，目前一般上網走公司隧道。要用本機網路上網，請按「啟用分流」。"
             AppLog.event("VPN 連線，打開面板詢問是否啟用分流")
             onVpnConnected?()
@@ -478,15 +483,14 @@ final class AppModel: ObservableObject {
             return
         }
         busy = true
-        busyText = "結束前停用分流，正在等待管理員密碼…"
+        busyText = passwordlessEnabled ? "正在停用分流…" : "結束前停用分流，正在等待管理員密碼…"
         alert = nil
-        let shell = "SUDO_USER=\(PrivilegeRunner.shQuote(NSUserName())) \(PrivilegeRunner.shQuote(script.path)) off --config \(PrivilegeRunner.shQuote(store.configURL.path))"
+        let configPath = store.configURL.path
+        let user = NSUserName()
         AppLog.event("結束前停用分流")
         NSApp.activate()
         Task {
-            let result = await Task.detached(priority: .utility) {
-                PrivilegeRunner.run(command: shell)
-            }.value
+            let result = await executeSplitScript(script: script, command: "off", configPath: configPath, user: user)
             busy = false
             switch result {
             case .success(let output):
@@ -501,6 +505,72 @@ final class AppModel: ObservableObject {
                 done(false)
             }
         }
+    }
+
+    func refreshPasswordlessStatus() {
+        Task {
+            let authorized = await Task.detached(priority: .utility) {
+                PasswordlessHelper.isAuthorized()
+            }.value
+            passwordlessEnabled = authorized
+        }
+    }
+
+    func togglePasswordless(_ enable: Bool) {
+        guard !busy else { return }
+        let user = NSUserName()
+        let shell: String
+        if enable {
+            guard let script = AppPaths.script("forticlient-split-tunnel"),
+                  let generated = PasswordlessHelper.enableShell(sourceScript: script.path, username: user) else {
+                alert = "找不到分流腳本或使用者名稱無效，無法開啟免密碼授權。"
+                return
+            }
+            shell = generated
+        } else {
+            shell = PasswordlessHelper.disableShell()
+        }
+        busy = true
+        busyText = enable ? "正在設定免密碼授權…" : "正在移除免密碼授權…"
+        alert = nil
+        passwordlessMessage = ""
+        AppLog.event(enable ? "開啟免密碼授權" : "關閉免密碼授權")
+        NSApp.activate()
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                PrivilegeRunner.run(command: shell)
+            }.value
+            busy = false
+            switch result {
+            case .success:
+                let authorized = await Task.detached(priority: .utility) {
+                    PasswordlessHelper.isAuthorized()
+                }.value
+                passwordlessEnabled = authorized
+                if enable && !authorized {
+                    passwordlessMessage = "授權規則已寫入，但 sudo 仍要求密碼，請檢查系統設定。"
+                } else {
+                    passwordlessMessage = enable
+                        ? "已開啟：之後啟用、停用與結束前還原分流不再詢問密碼。"
+                        : "已關閉：之後每次改路由會詢問管理員密碼。"
+                }
+                AppLog.event("免密碼授權變更完成 enabled=\(authorized)")
+            case .failure(let error):
+                AppLog.event("免密碼授權變更失敗\n\(error.logText)")
+                alert = error.message
+            }
+        }
+    }
+
+    private func executeSplitScript(script: URL, command: String, configPath: String, user: String) async -> Result<String, PrivilegeError> {
+        await Task.detached(priority: .utility) {
+            if PasswordlessHelper.scriptMatchesBundle(script),
+               let result = PasswordlessHelper.runIfAuthorized(command: command, configPath: configPath) {
+                return result
+            }
+            let shell = "SUDO_USER=\(PrivilegeRunner.shQuote(user)) \(PrivilegeRunner.shQuote(script.path)) \(command) --config \(PrivilegeRunner.shQuote(configPath))"
+            return PrivilegeRunner.run(command: shell)
+        }.value
     }
 
     private func derivePhase() -> StatusPhase {

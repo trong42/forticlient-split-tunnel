@@ -48,9 +48,19 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("啟用、停用、重新套用、診斷和卸載都會再問一次管理員密碼。路由被改回去時，也只會跳一次密碼。")
+                Toggle("啟用與停用分流時免輸入管理員密碼", isOn: Binding(
+                    get: { model.passwordlessEnabled },
+                    set: { model.togglePasswordless($0) }
+                ))
+                .disabled(model.busy)
+                Text("開啟時會問最後一次密碼，只授權分流腳本免密碼執行，不會儲存您的密碼。產生診斷 Log 與卸載仍會要求密碼。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !model.passwordlessMessage.isEmpty {
+                    Text(model.passwordlessMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 if let formError = model.formError {
                     Text(formError)
