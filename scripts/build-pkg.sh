@@ -28,7 +28,7 @@ pkgbuild \
   "$STAGE/FortiClientSplitTunnel-component.pkg"
 
 # pkgbuild 預設把元件標成 auth=root，雙擊時仍會問管理員密碼。
-EXPANDED="$(mktemp -d)"
+EXPANDED="$STAGE/expanded-component"
 pkgutil --expand "$STAGE/FortiClientSplitTunnel-component.pkg" "$EXPANDED"
 sed -i '' 's/auth="root"/auth="none"/' "$EXPANDED/PackageInfo"
 grep -q 'auth="none"' "$EXPANDED/PackageInfo"
