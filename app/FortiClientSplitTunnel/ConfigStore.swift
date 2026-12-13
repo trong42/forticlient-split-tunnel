@@ -6,6 +6,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     var targets: [String]
     var launchAtLogin: Bool
     var askOnVpnConnect: Bool = true
+    var warnOnVpnDisconnect: Bool = true
 
     static let `default` = AppConfig(
         internalCidrs: ["10.0.0.0/8", "172.16.0.0/12", "192.168.10.0/24", "192.168.17.0/24"],
@@ -41,7 +42,8 @@ struct ConfigStore {
                 pinVpnDns: file.pinVpnDns ?? true,
                 targets: file.targets ?? [],
                 launchAtLogin: file.launchAtLogin ?? true,
-                askOnVpnConnect: file.askOnVpnConnect ?? true
+                askOnVpnConnect: file.askOnVpnConnect ?? true,
+                warnOnVpnDisconnect: file.warnOnVpnDisconnect ?? true
             )
             switch ConfigText.parseCIDRs(config.internalCidrs.joined(separator: "\n")) {
             case .failure(let issue):
@@ -85,6 +87,7 @@ private struct FileConfig: Codable {
     var targets: [String]?
     var launchAtLogin: Bool?
     var askOnVpnConnect: Bool?
+    var warnOnVpnDisconnect: Bool?
 }
 
 private struct DesiredFile: Codable {

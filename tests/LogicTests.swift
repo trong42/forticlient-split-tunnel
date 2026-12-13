@@ -9,6 +9,7 @@ enum LogicTests {
         testSplitDecision()
         testUninstallPlan()
         testUpdateCatalog()
+        testStatsStore()
         print("logic tests passed")
     }
 
@@ -184,6 +185,56 @@ enum LogicTests {
         let bare = Data(#"{"tag_name":"v0.9.0","assets":[]}"#.utf8)
         expect(UpdateCatalog.read(json: bare, current: "0.1.3") == .unreadable, "a release without a pkg is not installable")
         expect(UpdateCatalog.read(json: Data("{}".utf8), current: "0.1.3") == .unreadable, "missing tag is unreadable")
+    }
+
+    static func testStatsStore() {
+        let d = NetTraffic.delta(
+            previous: InterfaceBytes(rx: 1000, tx: 500),
+            current: InterfaceBytes(rx: 2500, tx: 800)
+        )
+        expect(d == InterfaceBytes(rx: 1500, tx: 300), "traffic delta adds positive byte changes")
+        let reset = NetTraffic.delta(
+            previous: InterfaceBytes(rx: 5000, tx: 5000),
+            current: InterfaceBytes(rx: 100, tx: 100)
+        )
+        expect(reset == InterfaceBytes(rx: 0, tx: 0), "counter reset returns zero delta")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fst-stats-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = StatsStore(dbURL: dir.appendingPathComponent("stats.sqlite"))
+        let cal = Calendar(identifier: .gregorian)
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 10, minute: 0))!
+        // Session crossing midnight: 23:30 on Dec 12 -> 01:00 on Dec 13 (5400s total; 3600s today)
+        let start = now.addingTimeInterval(-10.5 * 3600) // Dec 12 23:30
+        let end = now.addingTimeInterval(-9.0 * 3600)    // Dec 13 01:00
+        let sid = store.startSession(at: start, vpnInterface: "utun8", localInterface: "en8")!
+        store.updateSession(
+            id: sid,
+            endedAt: end,
+            localInterface: "en8",
+            vpnRx: 1024,
+            vpnTx: 512,
+            localRx: 4096,
+            localTx: 2048,
+            isActive: false
+        )
+        // Split active from Dec 13 00:00 -> 00:30 (1800s)
+        let splitStart = cal.startOfDay(for: now)
+        let segId = store.startSplitSegment(sessionId: sid, at: splitStart)!
+        store.updateSplitSegment(id: segId, endedAt: splitStart.addingTimeInterval(1800), isActive: false)
+
+        let summary = store.loadSummary(now: now, calendar: cal)
+        expect(summary.today.sessionCount == 1, "today includes midnight-crossing session")
+        expect(abs(summary.today.totalSeconds - 3600) < 1.0, "today clips duration at midnight")
+        expect(abs(summary.today.splitSeconds - 1800) < 1.0, "today counts split segment duration")
+        expect(summary.today.vpnRxBytes == 1024 && summary.today.localRxBytes == 4096, "traffic bytes are summed")
+        expect(summary.recentSessions.count == 1, "recent sessions lists the record")
+
+        store.clearAll()
+        let cleared = store.loadSummary(now: now, calendar: cal)
+        expect(cleared.today.sessionCount == 0 && cleared.recentSessions.isEmpty, "clearAll removes records")
     }
 
     static func expect(_ condition: Bool, _ message: String) {

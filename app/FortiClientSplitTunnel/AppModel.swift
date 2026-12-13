@@ -34,8 +34,10 @@ final class AppModel: ObservableObject {
     @Published var draftPin = true
     @Published var draftLaunch = true
     @Published var draftAsk = true
+    @Published var draftWarnDisconnect = true
     @Published var passwordlessEnabled = false
     @Published var passwordlessMessage = ""
+    @Published var statsSummary = StatsSummary.empty
     /// VPN 剛連上、仍是全流量時呼叫，用來打開選單列面板。
     var onVpnConnected: (() -> Void)?
     @Published var formError: String?
@@ -43,12 +45,15 @@ final class AppModel: ObservableObject {
     @Published var updateChecking = false
 
     let store: ConfigStore
+    let statsStore: StatsStore
+    private let statsTracker: StatsTracker
     private var timer: Timer?
     private var routeInFlight = false
     private var healthPending = false
     private var lastHealth: Date?
     private var seenRoute = false
     private var adoptedLaunchState = false
+    private var showingDisconnectAlert = false
     /// 卸載會自己還原路由，結束時不必再跑一次 off。
     var skipRestoreOnQuit = false
     private let iso: DateFormatter = {
@@ -58,8 +63,10 @@ final class AppModel: ObservableObject {
         return formatter
     }()
 
-    init(store: ConfigStore = .live()) {
+    init(store: ConfigStore = .live(), statsStore: StatsStore = .live()) {
         self.store = store
+        self.statsStore = statsStore
+        self.statsTracker = StatsTracker(store: statsStore)
         let loaded = store.loadConfig()
         config = loaded.0
         alert = loaded.1
@@ -82,6 +89,7 @@ final class AppModel: ObservableObject {
         pollRoutes(health: .now)
         writeStatus()
         refreshPasswordlessStatus()
+        refreshStats()
         if ProcessInfo.processInfo.environment["FORTI_SKIP_UPDATE"] != "1" {
             checkForUpdate(interactive: false)
         }
@@ -135,6 +143,7 @@ final class AppModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        statsTracker.finishSession()
     }
 
     var vpnLine: String {
@@ -172,6 +181,7 @@ final class AppModel: ObservableObject {
                 lastAction = snap.vpnUp ? "VPN 已連線。" : "VPN 未連線。"
             }
             recompute()
+            recordStats(for: snap)
             writeStatus()
             switch health {
             case .now:
@@ -279,6 +289,7 @@ final class AppModel: ObservableObject {
         draftPin = config.pinVpnDns
         draftLaunch = config.launchAtLogin
         draftAsk = config.askOnVpnConnect
+        draftWarnDisconnect = config.warnOnVpnDisconnect
         refreshPasswordlessStatus()
         formError = nil
     }
@@ -308,7 +319,8 @@ final class AppModel: ObservableObject {
             pinVpnDns: draftPin,
             targets: targets,
             launchAtLogin: draftLaunch,
-            askOnVpnConnect: draftAsk
+            askOnVpnConnect: draftAsk,
+            warnOnVpnDisconnect: draftWarnDisconnect
         ))
     }
 
@@ -452,9 +464,10 @@ final class AppModel: ObservableObject {
     }
 
     private func recompute() {
+        let previousPhase = phase
         let newPhase = derivePhase()
         let newHeadline = deriveHeadline(newPhase)
-        if phase == .vpnDown, (newPhase == .fullTunnel || newPhase == .needsReapply), config.askOnVpnConnect {
+        if previousPhase == .vpnDown, (newPhase == .fullTunnel || newPhase == .needsReapply), config.askOnVpnConnect {
             lastAction = "VPN 已連線，目前一般上網走公司隧道。要用本機網路上網，請按「啟用分流」。"
             AppLog.event("VPN 連線，打開面板詢問是否啟用分流")
             onVpnConnected?()
@@ -463,6 +476,9 @@ final class AppModel: ObservableObject {
             AppLog.event("\(phase.rawValue) -> \(newPhase.rawValue) \(newHeadline)")
             phase = newPhase
             headline = newHeadline
+        }
+        if previousPhase != .vpnDown, newPhase == .vpnDown, config.warnOnVpnDisconnect {
+            showDisconnectWarning(wasSplit: previousPhase == .healthy || previousPhase == .needsReapply || previousPhase == .checkFailed)
         }
     }
 
@@ -504,6 +520,40 @@ final class AppModel: ObservableObject {
                 writeStatus()
                 done(false)
             }
+        }
+    }
+
+    func refreshStats() {
+        let store = self.statsStore
+        Task {
+            let summary = await Task.detached(priority: .utility) {
+                store.loadSummary()
+            }.value
+            statsSummary = summary
+        }
+    }
+
+    func clearStats() {
+        let store = self.statsStore
+        Task {
+            await Task.detached(priority: .utility) {
+                store.clearAll()
+            }.value
+            statsSummary = store.loadSummary()
+        }
+    }
+
+    private func recordStats(for snap: RouteSnapshot) {
+        let localIface = snap.defaultInterface.flatMap { NetParse.isPhysical($0) ? $0 : nil }
+        let isSplit = snap.splitApplied(config: config)
+        let changed = statsTracker.record(
+            vpnUp: snap.vpnUp,
+            vpnInterface: snap.vpnInterface,
+            localInterface: localIface,
+            isSplit: isSplit
+        )
+        if changed {
+            refreshStats()
         }
     }
 
@@ -571,6 +621,25 @@ final class AppModel: ObservableObject {
             let shell = "SUDO_USER=\(PrivilegeRunner.shQuote(user)) \(PrivilegeRunner.shQuote(script.path)) \(command) --config \(PrivilegeRunner.shQuote(configPath))"
             return PrivilegeRunner.run(command: shell)
         }.value
+    }
+
+    private func showDisconnectWarning(wasSplit: Bool) {
+        guard !showingDisconnectAlert else { return }
+        showingDisconnectAlert = true
+        AppLog.event("VPN 已斷線，顯示警告視窗")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            NSApp.activate()
+            let dialog = NSAlert()
+            dialog.alertStyle = .warning
+            dialog.messageText = "FortiClient VPN 已斷線"
+            dialog.informativeText = wasSplit
+                ? "VPN 連線已中斷，分流路由已失效。若需要存取公司內網，請重新連上 FortiClient VPN。"
+                : "VPN 連線已中斷。若需要存取公司內網，請重新連上 FortiClient VPN。"
+            dialog.addButton(withTitle: "確定")
+            dialog.runModal()
+            self.showingDisconnectAlert = false
+        }
     }
 
     private func derivePhase() -> StatusPhase {

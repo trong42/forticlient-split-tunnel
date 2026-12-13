@@ -104,8 +104,11 @@ xcrun swiftc \
   -target arm64-apple-macosx14.0 \
   -swift-version 5 \
   -parse-as-library \
+  -lsqlite3 \
   -o "$BIN" \
   "$ROOT/app/FortiClientSplitTunnel/NetParse.swift" \
+  "$ROOT/app/FortiClientSplitTunnel/NetTraffic.swift" \
+  "$ROOT/app/FortiClientSplitTunnel/StatsStore.swift" \
   "$ROOT/app/FortiClientSplitTunnel/ConfigStore.swift" \
   "$ROOT/app/FortiClientSplitTunnel/Shell.swift" \
   "$ROOT/app/FortiClientSplitTunnel/PrivilegeRunner.swift" \

@@ -5,6 +5,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
     case overview
     case routes
     case health
+    case stats
     case settings
 
     var id: String { rawValue }
@@ -14,6 +15,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .overview: return "概覽"
         case .routes: return "路由"
         case .health: return "檢查"
+        case .stats: return "統計"
         case .settings: return "設定"
         }
     }
@@ -23,6 +25,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2"
         case .routes: return "arrow.triangle.branch"
         case .health: return "checkmark.circle"
+        case .stats: return "chart.bar"
         case .settings: return "gearshape"
         }
     }
@@ -32,6 +35,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .overview: return StatusIcon.vpnColor
         case .routes: return StatusIcon.homeColor
         case .health: return StatusIcon.color(for: .healthy)
+        case .stats: return NSColor.systemPurple
         case .settings: return StatusIcon.color(for: .fullTunnel)
         }
     }
@@ -96,6 +100,8 @@ private struct SectionPages: View {
                     routes
                 case .health:
                     health
+                case .stats:
+                    StatsView(model: model)
                 case .settings:
                     SettingsView(model: model)
                 }
@@ -400,6 +406,8 @@ private struct SectionTabBar: NSViewRepresentable {
             if section == .settings {
                 firstSettings = !navigation.didPrepareSettings
                 window?.makeKey()
+            } else if section == .stats {
+                model.refreshStats()
             }
             if navigation.section != section {
                 navigation.section = section
