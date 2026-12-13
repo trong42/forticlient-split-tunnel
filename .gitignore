@@ -1,0 +1,7 @@
+# 診斷 log（含內網 IP / DNS）
+logs/
+
+# 本機建置產物
+build/
+
+.DS_Store
