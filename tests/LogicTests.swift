@@ -5,6 +5,7 @@ enum LogicTests {
     static func main() {
         testNetParse()
         testConfigText()
+        testRouteDraft()
         testRouteParsing()
         testSplitDecision()
         testUninstallPlan()
@@ -60,6 +61,28 @@ enum LogicTests {
         if case .success = ConfigText.parseTargets("not-an-ip") { fail("hostname target should fail") }
     }
 
+    static func testRouteDraft() {
+        let original = RouteDraft(.default)
+        var edited = original
+        expect(edited.add("10.1.2.0/24", to: .cidrs) == nil, "add subnet")
+        expect(edited.add("10.1.2.0/24", to: .cidrs) != nil, "block duplicate subnet")
+        expect(edited.add("10.1.2.3:0443", to: .targets) == nil, "add target")
+        expect(edited.add("10.1.2.3:443", to: .targets) != nil, "compare normalized ports")
+        expect(edited.add(":", to: .targets) != nil, "reject missing host and port")
+        expect(edited.add("10.1.2.3:", to: .targets) != nil, "reject missing port")
+        expect(edited.add("10.1.2.3:65536", to: .targets) != nil, "reject invalid port")
+        edited.setNetwork("10.0.0.0/8", enabled: true)
+        edited.setNetwork("10.0.0.0/8", enabled: true)
+        expect(edited.cidrs.count == 2, "quick switch is idempotent")
+        edited.setNetwork("10.0.0.0/8", enabled: false)
+        expect(edited.cidrs == ["10.1.2.0/24"], "quick switch keeps other networks")
+        expect(edited.changedNodes(from: .default) == [.company], "company badge")
+        edited.pin.toggle()
+        edited.poll = 10
+        expect(edited.changedNodes(from: .default) == [.company, .vpn, .mac], "dirty nodes")
+        expect(original == RouteDraft(.default), "edits are isolated from parent draft")
+    }
+
     static func testRouteParsing() {
         let route = """
            route to: default
@@ -82,6 +105,12 @@ enum LogicTests {
         default            192.168.0.1        UGScg        en8
         0/1                10.10.40.2         UGSc         utun3
         """
+        let scoped = """
+        default link#15 UCSg utun3
+        default 192.0.2.1 UGScIg en1
+        default 192.0.2.1 UGScIg en8
+        """
+        expect(RouteMonitor.localDefaults(scoped).map(\.interface) == ["en1", "en8"], "physical gateways survive full tunnel")
         expect(RouteMonitor.hasHalves(table), "0/1 is a full-tunnel route")
         expect(!RouteMonitor.hasHalves("default            192.168.0.1        UGScg        en8\n"), "home default is not halves")
 
@@ -160,6 +189,11 @@ enum LogicTests {
 
         var halves = split
         halves.fullTunnelHalves = true
+        expect(RouteSnapshot.empty.picture(config: config) == .vpnDown, "no route is not a live local path")
+        expect(split.picture(config: config) == .split, "split map")
+        expect(overlapped.picture(config: config) == .incomplete, "DNS conflict does not redirect the internet to VPN")
+        expect(full.picture(config: config) == .fullTunnel, "VPN default takes both branches")
+        expect(halves.picture(config: config) == .fullTunnel, "half routes override physical default")
         expect(!halves.splitApplied(config: config), "0/1 routes mean split is not applied")
     }
 

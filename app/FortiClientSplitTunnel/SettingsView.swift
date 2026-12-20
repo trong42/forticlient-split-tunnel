@@ -108,7 +108,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
     case notifications
     case splitNetwork
-    case testTargets
     case permissions
     case shortcuts
     case stats
@@ -121,7 +120,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general, .notifications:
             return "基本功能"
-        case .splitNetwork, .testTargets, .permissions:
+        case .splitNetwork, .permissions:
             return "網路與權限"
         case .shortcuts, .stats, .diagnostics, .about:
             return "App"
@@ -133,7 +132,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: return "通用"
         case .notifications: return "提醒與保護"
         case .splitNetwork: return "分流網路"
-        case .testTargets: return "連線測試"
         case .permissions: return "管理員權限"
         case .shortcuts: return "鍵盤快速鍵"
         case .stats: return "統計"
@@ -147,7 +145,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .notifications: return "bell.badge"
         case .splitNetwork: return "arrow.triangle.branch"
-        case .testTargets: return "checkmark.shield"
         case .permissions: return "lock.shield"
         case .shortcuts: return "command"
         case .stats: return "chart.bar"
@@ -161,7 +158,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: return Color(red: 0.22, green: 0.54, blue: 1.0)
         case .notifications: return Color(red: 1.0, green: 0.56, blue: 0.12)
         case .splitNetwork: return Color(red: 0.0, green: 0.76, blue: 0.68)
-        case .testTargets: return Color(red: 0.22, green: 0.78, blue: 0.36)
         case .permissions: return Color(red: 0.56, green: 0.44, blue: 1.0)
         case .shortcuts: return Color(red: 0.96, green: 0.38, blue: 0.62)
         case .stats: return Color(red: 0.18, green: 0.76, blue: 0.48)
@@ -174,8 +170,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "通用 登入 啟動 開機 更新 外觀 深色 淺色 系統 頻率"
         case .notifications: return "提醒 警告 連線 斷線 彈窗 詢問 結束 保護 關閉"
-        case .splitNetwork: return "分流 網路 網段 CIDR DNS 內網 預設 重設"
-        case .testTargets: return "測試 目標 IP port TCP ping 頻率 間隔 檢查"
+        case .splitNetwork: return "分流 網路 網段 CIDR DNS 內網 預設 重設 連線測試 目標 IP port TCP ping 頻率 間隔 檢查"
         case .permissions: return "權限 密碼 root sudo 免密碼"
         case .shortcuts: return "快速鍵 快捷鍵 熱鍵 鍵盤 hotkey"
         case .stats: return "統計 流量 SQLite 保留 天數 資料庫 清除"
@@ -368,8 +363,6 @@ struct SettingsView: View {
                         notificationsPane
                     case .splitNetwork:
                         splitNetworkPane
-                    case .testTargets:
-                        testTargetsPane
                     case .permissions:
                         permissionsPane
                     case .shortcuts:
@@ -545,36 +538,9 @@ struct SettingsView: View {
 
     private var splitNetworkPane: some View {
         VStack(alignment: .leading, spacing: 14) {
-            routeMap
+            SplitRouteMap(model: model, draft: $model.routeDraft, selection: model.routeMapSelection)
             settingsCard {
-                toggleRow(
-                    symbol: "square.stack.3d.up",
-                    color: .teal,
-                    title: "包含 10.0.0.0/8 私有網段",
-                    subtitle: "快速加入或移除整個 10.x 內網區段（注意 Docker/Tailscale 可能使用）。",
-                    isOn: Binding(
-                        get: { model.hasDraftCIDR("10.0.0.0/8") },
-                        set: { model.setDraftCIDR("10.0.0.0/8", enabled: $0) }
-                    )
-                )
-                Divider().opacity(0.35).padding(.leading, 38)
-                toggleRow(
-                    symbol: "square.stack.3d.up",
-                    color: .teal,
-                    title: "包含 172.16.0.0/12 私有網段",
-                    subtitle: "快速加入或移除 172.16–172.31 內網區段。",
-                    isOn: Binding(
-                        get: { model.hasDraftCIDR("172.16.0.0/12") },
-                        set: { model.setDraftCIDR("172.16.0.0/12", enabled: $0) }
-                    )
-                )
-            }
-
-            settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("點圖上的「內網網段」、「測試目標」或「VPN DNS」就能改。改完按儲存。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                DisclosureGroup("匯入、匯出與還原設定") {
                     HStack {
                         Button("匯出全部設定") { model.exportSettings() }
                         Button("匯入設定") { model.importSettings() }
@@ -582,45 +548,12 @@ struct SettingsView: View {
                         Button("還原預設值") { model.restoreAllDefaults() }
                     }
                     .buttonStyle(.bordered)
-
-                    ForEach(homeWarnings, id: \.self) { warning in
-                        Text(warning)
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                    }
+                    .padding(.top, 8)
                 }
                 .padding(14)
             }
-        }
-    }
-
-    private var testTargetsPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            routeMap
-            settingsCard {
-                pickerRow(
-                    symbol: "timer",
-                    color: .blue,
-                    title: "路由狀態偵測頻率",
-                    subtitle: "每隔幾秒掃描一次路由表與 VPN 連線狀態。",
-                    selection: $model.draftPollInterval
-                ) {
-                    Text("每 3 秒").tag(3)
-                    Text("每 5 秒（預設）").tag(5)
-                    Text("每 10 秒（省電）").tag(10)
-                }
-                Divider().opacity(0.35).padding(.leading, 38)
-                pickerRow(
-                    symbol: "heart.text.square",
-                    color: .green,
-                    title: "連線健康檢查間隔",
-                    subtitle: "背景測試外網、DNS 與內網目標的間隔時間。",
-                    selection: $model.draftHealthInterval
-                ) {
-                    Text("每 15 秒").tag(15)
-                    Text("每 30 秒（預設）").tag(30)
-                    Text("每 60 秒").tag(60)
-                }
+            ForEach(homeWarnings, id: \.self) { warning in
+                Text(warning).font(.callout).foregroundStyle(.orange)
             }
         }
     }
@@ -1246,26 +1179,12 @@ struct SettingsView: View {
         .padding(14)
     }
 
-    private var routeMap: some View {
-        SplitRouteMap(
-            picture: model.routePicture,
-            gateway: model.snapshot.defaultGateway,
-            vpnInterface: model.snapshot.vpnInterface,
-            cidrs: $model.draftCIDRs,
-            targets: $model.draftTargets,
-            pinDNS: $model.draftPin,
-            dnsServers: model.snapshot.vpnDNS.map(\.ip),
-            cidrDraft: model.cidrListDraft,
-            targetDraft: model.targetListDraft,
-            selection: model.routeMapSelection
-        )
-    }
-
     private var homeWarnings: [String] {
-        guard let gateway = model.snapshot.defaultGateway, NetParse.isIPv4(gateway) else { return [] }
-        guard case .success(let cidrs) = ConfigText.parseCIDRs(model.draftCIDRs) else { return [] }
-        return cidrs.filter { NetParse.cidrContains($0, ip: gateway) }.map {
-            "\($0) 包含本機閘道 \(gateway)，分流後這個網段的設備會走 VPN。"
+        var gateways = Set(model.snapshot.localRoutes.map(\.gateway))
+        if let gateway = model.snapshot.defaultGateway, NetParse.isIPv4(gateway) { gateways.insert(gateway) }
+        return model.routeDraft.cidrs.compactMap { cidr in
+            guard let gateway = gateways.sorted().first(where: { NetParse.cidrContains(cidr, ip: $0) }) else { return nil }
+            return "\(cidr) 包含本機閘道 \(gateway)，分流後這個網段的設備可能會走 VPN。"
         }
     }
 }

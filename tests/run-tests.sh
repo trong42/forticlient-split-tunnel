@@ -120,6 +120,7 @@ xcrun swiftc \
   "$ROOT/app/FortiClientSplitTunnel/PasswordlessHelper.swift" \
   "$ROOT/app/FortiClientSplitTunnel/UninstallPlan.swift" \
   "$ROOT/app/FortiClientSplitTunnel/UpdateCheck.swift" \
+  "$ROOT/app/FortiClientSplitTunnel/RouteDraft.swift" \
   "$ROOT/app/FortiClientSplitTunnel/RouteMonitor.swift" \
   "$ROOT/tests/LogicTests.swift"
 "$BIN"

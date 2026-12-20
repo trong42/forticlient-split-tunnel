@@ -5,13 +5,30 @@ struct VPNDNS: Sendable, Hashable {
     var interface: String
 }
 
-struct RouteSnapshot: Sendable {
+enum RoutePicture {
+    case vpnDown, fullTunnel, split, incomplete
+}
+
+struct LocalRoute: Sendable, Equatable {
+    var interface: String
+    var gateway: String
+    var address: String?
+}
+
+struct RouteSnapshot: Sendable, Equatable {
+    func picture(config: AppConfig) -> RoutePicture {
+        if !vpnUp { return .vpnDown }
+        if fullTunnelHalves || defaultInterface.map(NetParse.isTunnel) == true { return .fullTunnel }
+        return splitApplied(config: config) ? .split : .incomplete
+    }
+
     var defaultInterface: String?
     var defaultGateway: String?
     var fullTunnelHalves: Bool
     var vpnDNS: [VPNDNS]
     var cidrInterfaces: [String: String]
     var hostInterfaces: [String: String]
+    var localRoutes: [LocalRoute] = []
 
     static let empty = RouteSnapshot(
         defaultInterface: nil,
@@ -84,8 +101,44 @@ enum RouteMonitor {
             fullTunnelHalves: hasHalves(netstat),
             vpnDNS: dns,
             cidrInterfaces: cidrInterfaces,
-            hostInterfaces: hostInterfaces
+            hostInterfaces: hostInterfaces,
+            localRoutes: localDefaults(netstat).map { route in
+                var result = route
+                result.address = localAddress(route.interface)
+                return result
+            }
         )
+    }
+
+    // VPN 接管預設路由時，實體網卡的 scoped default 仍可提供閘道資訊。
+    static func localDefaults(_ table: String) -> [LocalRoute] {
+        var routes: [LocalRoute] = []
+        for row in table.split(separator: "\n") {
+            let fields = row.split(whereSeparator: \.isWhitespace)
+            guard fields.count >= 4, fields[0] == "default",
+                  NetParse.isPhysical(String(fields[3])), NetParse.isIPv4(String(fields[1])) else { continue }
+            let route = LocalRoute(interface: String(fields[3]), gateway: String(fields[1]))
+            if !routes.contains(route) { routes.append(route) }
+        }
+        return routes
+    }
+
+    private static func localAddress(_ name: String) -> String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return nil }
+        defer { freeifaddrs(first) }
+        var current: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = current?.pointee {
+            current = entry.ifa_next
+            guard let address = entry.ifa_addr, address.pointee.sa_family == AF_INET,
+                  String(cString: entry.ifa_name) == name else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer,
+                           socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
+                return String(cString: buffer)
+            }
+        }
+        return nil
     }
 
     static func interface(of host: String) -> String? {

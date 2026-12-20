@@ -116,7 +116,7 @@ enum ConfigText {
     static func parseTargets(_ text: String) -> Result<[String], ConfigIssue> {
         var targets: [String] = []
         for line in nonemptyLines(text) {
-            let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             if parts.count == 1 {
                 guard NetParse.isIPv4(parts[0]) else {
                     return .failure(ConfigIssue(message: "「\(line)」不是有效的測試目標。請用 IP 或 IP:port。"))

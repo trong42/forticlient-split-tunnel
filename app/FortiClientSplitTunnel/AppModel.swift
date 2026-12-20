@@ -30,25 +30,15 @@ final class AppModel: ObservableObject {
     @Published var lastAction: String?
     @Published var loginItemMessage = ""
     @Published var healthRunning = false
-    @Published var draftCIDRs = ""
-    @Published var draftTargets = ""
-    let cidrListDraft = LineListDraft()
-    let targetListDraft = LineListDraft()
+    @Published var routeDraft = RouteDraft(.default)
     let routeMapSelection = RouteMapSelection()
 
-    var routePicture: RoutePicture {
-        if !snapshot.vpnUp { return .vpnDown }
-        if snapshot.splitApplied(config: config) { return .split }
-        return .fullTunnel
-    }
-    @Published var draftPin = true
+    @Published private(set) var checkedAt: Date?
     @Published var draftLaunch = true
     @Published var draftAsk = true
     @Published var draftWarnDisconnect = true
     @Published var draftAppearance: AppAppearanceMode = .dark
     @Published var draftUpdateFrequency: UpdateFrequency = .hourly
-    @Published var draftPollInterval = 5
-    @Published var draftHealthInterval = 30
     @Published var draftRestoreOnQuit = true
     @Published var draftToggleSplitHotKey = HotKeyBinding.defaultToggleSplit
     @Published var draftTogglePopoverHotKey = HotKeyBinding.defaultTogglePopover
@@ -79,6 +69,8 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var updateTimer: Timer?
     private var routeInFlight = false
+    private var healthGeneration = 0
+    private var refreshPending = false
     private var healthPending = false
     private var lastHealth: Date?
     private var seenRoute = false
@@ -201,7 +193,10 @@ final class AppModel: ObservableObject {
     }
 
     func pollRoutes(health: HealthWhen, noteVPN: Bool = false) {
-        guard !routeInFlight else { return }
+        guard !routeInFlight else {
+            if case .now = health { refreshPending = true }
+            return
+        }
         routeInFlight = true
         let config = self.config
         Task {
@@ -209,6 +204,13 @@ final class AppModel: ObservableObject {
                 RouteMonitor.capture(config: config)
             }.value
             routeInFlight = false
+            if refreshPending || config != self.config {
+                refreshPending = false
+                pollRoutes(health: .now, noteVPN: noteVPN)
+                return
+            }
+            let changed = snapshot != snap
+            if changed { invalidateHealth() }
             seenRoute = true
             snapshot = snap
             if !snap.vpnUp, desiredEnabled {
@@ -234,7 +236,7 @@ final class AppModel: ObservableObject {
             case .now:
                 scheduleHealth(force: true)
             case .ifDue:
-                scheduleHealth(force: false)
+                scheduleHealth(force: changed)
             case .skip:
                 break
             }
@@ -330,6 +332,7 @@ final class AppModel: ObservableObject {
             alert = "無法儲存設定：\(error.localizedDescription)"
             return
         }
+        if config != newConfig { invalidateHealth() }
         config = newConfig
         loginItemMessage = LoginItem.setEnabled(newConfig.launchAtLogin)
         AppLog.event("設定已儲存。\(loginItemMessage)")
@@ -358,24 +361,12 @@ final class AppModel: ObservableObject {
     }
 
     var hasUnsavedChanges: Bool {
-        let normCIDRs = draftCIDRs
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let normTargets = draftTargets
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return normCIDRs != config.internalCidrs
-            || normTargets != config.targets
-            || draftPin != config.pinVpnDns
+        return routeDraft != RouteDraft(config)
             || draftLaunch != config.launchAtLogin
             || draftAsk != config.askOnVpnConnect
             || draftWarnDisconnect != config.warnOnVpnDisconnect
             || draftAppearance != config.appearance
             || draftUpdateFrequency != config.updateFrequency
-            || draftPollInterval != config.pollIntervalSeconds
-            || draftHealthInterval != config.healthIntervalSeconds
             || draftRestoreOnQuit != config.restoreOnQuit
             || draftToggleSplitHotKey != config.toggleSplitHotKey
             || draftTogglePopoverHotKey != config.togglePopoverHotKey
@@ -390,16 +381,13 @@ final class AppModel: ObservableObject {
     }
 
     func beginEditing() {
-        draftCIDRs = ConfigText.format(config.internalCidrs)
-        draftTargets = ConfigText.format(config.targets)
-        draftPin = config.pinVpnDns
+        routeDraft = RouteDraft(config)
+        routeMapSelection.selected = nil
         draftLaunch = config.launchAtLogin
         draftAsk = config.askOnVpnConnect
         draftWarnDisconnect = config.warnOnVpnDisconnect
         draftAppearance = config.appearance
         draftUpdateFrequency = config.updateFrequency
-        draftPollInterval = config.pollIntervalSeconds
-        draftHealthInterval = config.healthIntervalSeconds
         draftRestoreOnQuit = config.restoreOnQuit
         draftToggleSplitHotKey = config.toggleSplitHotKey
         draftTogglePopoverHotKey = config.togglePopoverHotKey
@@ -476,9 +464,9 @@ final class AppModel: ObservableObject {
             formError = issue.message
         case .success(let profile):
             beginEditing()
-            draftCIDRs = ConfigText.format(profile.internalCidrs)
-            draftTargets = ConfigText.format(profile.targets)
-            draftPin = profile.pinVpnDns
+            routeDraft.cidrs = profile.internalCidrs
+            routeDraft.targets = profile.targets
+            routeDraft.pin = profile.pinVpnDns
             saveDraft()
             if formError == nil {
                 lastAction = profile.internalCidrs.isEmpty ? "已匯入網路設定。請填入內網網段。" : "已匯入網路設定。"
@@ -492,55 +480,17 @@ final class AppModel: ObservableObject {
     }
 
     /// 導引完成：至少要有一個內網網段。測試目標可以空白。
-    func saveSetup(cidrs text: String, targets targetText: String, pinVPNDns: Bool) -> String? {
-        let cidrs: [String]
-        switch ConfigText.parseCIDRs(text) {
-        case .failure(let issue):
-            return issue.message
-        case .success(let parsed):
-            cidrs = parsed
-        }
-        guard !cidrs.isEmpty else { return "至少要有一個內網網段。" }
-        let targets: [String]
-        switch ConfigText.parseTargets(targetText) {
-        case .failure(let issue):
-            return issue.message
-        case .success(let parsed):
-            targets = parsed
-        }
+    func saveSetup(_ draft: RouteDraft) -> String? {
+        guard !draft.cidrs.isEmpty else { return "至少要有一個內網網段。" }
         beginEditing()
-        draftCIDRs = ConfigText.format(cidrs)
-        draftTargets = ConfigText.format(targets)
-        draftPin = pinVPNDns
+        routeDraft = draft
         saveDraft()
         return formError
     }
 
-    func hasDraftCIDR(_ cidr: String) -> Bool {
-        draftCIDRs
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .contains(cidr)
-    }
-
-    func setDraftCIDR(_ cidr: String, enabled: Bool) {
-        var lines = draftCIDRs
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if enabled {
-            if !lines.contains(cidr) {
-                lines.insert(cidr, at: 0)
-            }
-        } else {
-            lines.removeAll { $0 == cidr }
-        }
-        draftCIDRs = lines.joined(separator: "\n")
-    }
-
     func saveDraft() {
         let cidrs: [String]
-        switch ConfigText.parseCIDRs(draftCIDRs) {
+        switch ConfigText.parseCIDRs(ConfigText.format(routeDraft.cidrs)) {
         case .failure(let issue):
             formError = issue.message
             return
@@ -548,7 +498,7 @@ final class AppModel: ObservableObject {
             cidrs = parsed
         }
         let targets: [String]
-        switch ConfigText.parseTargets(draftTargets) {
+        switch ConfigText.parseTargets(ConfigText.format(routeDraft.targets)) {
         case .failure(let issue):
             formError = issue.message
             return
@@ -556,19 +506,19 @@ final class AppModel: ObservableObject {
             targets = parsed
         }
         formError = nil
-        draftCIDRs = ConfigText.format(cidrs)
-        draftTargets = ConfigText.format(targets)
+        routeDraft.cidrs = cidrs
+        routeDraft.targets = targets
         saveSettings(AppConfig(
             internalCidrs: cidrs,
-            pinVpnDns: draftPin,
+            pinVpnDns: routeDraft.pin,
             targets: targets,
             launchAtLogin: draftLaunch,
             askOnVpnConnect: draftAsk,
             warnOnVpnDisconnect: draftWarnDisconnect,
             appearance: draftAppearance,
             updateFrequency: draftUpdateFrequency,
-            pollIntervalSeconds: draftPollInterval,
-            healthIntervalSeconds: draftHealthInterval,
+            pollIntervalSeconds: routeDraft.poll,
+            healthIntervalSeconds: routeDraft.health,
             restoreOnQuit: draftRestoreOnQuit,
             toggleSplitHotKey: draftToggleSplitHotKey,
             togglePopoverHotKey: draftTogglePopoverHotKey,
@@ -740,17 +690,25 @@ final class AppModel: ObservableObject {
         desiredEnabled = enabled
     }
 
+    private func invalidateHealth() {
+        healthGeneration += 1
+        health = nil
+        checkedAt = nil
+        lastHealth = nil
+    }
+
     private func scheduleHealth(force: Bool) {
         if healthRunning {
             if force { healthPending = true }
             return
         }
         if !force, let lastHealth, Date().timeIntervalSince(lastHealth) < TimeInterval(config.healthIntervalSeconds) { return }
-        if force, let lastHealth, Date().timeIntervalSince(lastHealth) < 5 { return }
+
         startHealth()
     }
 
     private func startHealth() {
+        let generation = healthGeneration
         healthRunning = true
         lastHealth = Date()
         let targets = snapshot.vpnUp ? config.targets : []
@@ -759,7 +717,12 @@ final class AppModel: ObservableObject {
             let report = await Task.detached(priority: .utility) {
                 HealthCheck.run(targets: targets, vpnDNS: dns)
             }.value
-            health = report
+            if generation == healthGeneration {
+                health = report
+                checkedAt = Date()
+                let results = report.lines.map { "\($0.kind)=\($0.ok ? "PASS" : "FAIL")" }
+                AppLog.event("連線測試 \(snapshot.picture(config: config)) external=\(report.externalOK ? "PASS" : "FAIL") " + results.joined(separator: " "))
+            }
             healthRunning = false
             recompute()
             writeStatus()
@@ -995,6 +958,7 @@ final class AppModel: ObservableObject {
         case .vpnDown:
             return desiredEnabled ? "VPN 未連線。連上後請按「重新套用」。" : "VPN 未連線"
         case .fullTunnel:
+            if snapshot.picture(config: config) == .incomplete { return "VPN 已連線，分流設定尚未完整套用" }
             return "VPN 已連線，一般上網正走公司隧道"
         case .needsReapply:
             return "路由被改掉了，需要重新套用"
@@ -1026,6 +990,7 @@ final class AppModel: ObservableObject {
             lines.append("vpnDNS \(dns.ip) bound=\(dns.interface) route=\(snapshot.hostInterfaces[dns.ip] ?? "-")")
         }
         if let health {
+            if let checkedAt { lines.append("checkedAt: \(iso.string(from: checkedAt))") }
             lines.append("external: \(health.externalOK ? "PASS" : "FAIL") \(health.externalDetail)")
             lines.append("publicIP: \(health.publicIP ?? "-")")
             for line in health.lines {
