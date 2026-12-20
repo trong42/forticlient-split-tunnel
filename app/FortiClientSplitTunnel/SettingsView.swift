@@ -545,6 +545,7 @@ struct SettingsView: View {
 
     private var splitNetworkPane: some View {
         VStack(alignment: .leading, spacing: 14) {
+            routeMap
             settingsCard {
                 toggleRow(
                     symbol: "square.stack.3d.up",
@@ -571,25 +572,14 @@ struct SettingsView: View {
 
             settingsCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        rowHeader(
-                            symbol: "network",
-                            color: .teal,
-                            title: "內網網段（CIDR）",
-                            subtitle: "這些網段走公司 VPN，其餘流量走家裡網路。一行一個。"
-                        )
-                        Spacer()
-                        Button("還原預設值") {
-                            model.restoreAllDefaults()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    ExampleEditor(text: $model.draftCIDRs, example: SetupExample.cidrs, height: 110)
-
+                    Text("點圖上的「內網網段」、「測試目標」或「VPN DNS」就能改。改完按儲存。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     HStack {
                         Button("匯出全部設定") { model.exportSettings() }
                         Button("匯入設定") { model.importSettings() }
                         Spacer()
+                        Button("還原預設值") { model.restoreAllDefaults() }
                     }
                     .buttonStyle(.bordered)
 
@@ -600,35 +590,13 @@ struct SettingsView: View {
                     }
                 }
                 .padding(14)
-
-                Divider().opacity(0.35).padding(.leading, 38)
-
-                toggleRow(
-                    symbol: "server.rack",
-                    color: .blue,
-                    title: "把 VPN DNS 固定走 VPN",
-                    subtitle: "VPN 推送的 DNS 若落在本機網段裡，打開後這些位址會走 VPN。分流期間，本機網段上的同號設備會連不到。",
-                    isOn: $model.draftPin
-                )
             }
         }
     }
 
     private var testTargetsPane: some View {
         VStack(alignment: .leading, spacing: 14) {
-            settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    rowHeader(
-                        symbol: "dot.radiowaves.left.and.right",
-                        color: .green,
-                        title: "內網測試目標",
-                        subtitle: "一行一個 IP 或 IP:port（例如 10.1.2.3:443）。有指定 port 時只測 TCP，不發送 ping。可以留空。"
-                    )
-                    ExampleEditor(text: $model.draftTargets, example: SetupExample.targets, height: 90)
-                }
-                .padding(14)
-            }
-
+            routeMap
             settingsCard {
                 pickerRow(
                     symbol: "timer",
@@ -1276,6 +1244,21 @@ struct SettingsView: View {
                 .disabled(disabled)
         }
         .padding(14)
+    }
+
+    private var routeMap: some View {
+        SplitRouteMap(
+            picture: model.routePicture,
+            gateway: model.snapshot.defaultGateway,
+            vpnInterface: model.snapshot.vpnInterface,
+            cidrs: $model.draftCIDRs,
+            targets: $model.draftTargets,
+            pinDNS: $model.draftPin,
+            dnsServers: model.snapshot.vpnDNS.map(\.ip),
+            cidrDraft: model.cidrListDraft,
+            targetDraft: model.targetListDraft,
+            selection: model.routeMapSelection
+        )
     }
 
     private var homeWarnings: [String] {

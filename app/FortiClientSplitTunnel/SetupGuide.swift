@@ -9,13 +9,13 @@ final class SetupGuideController: NSWindowController, NSWindowDelegate {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         window.title = "設定內網網段"
-        window.minSize = NSSize(width: 480, height: 520)
+        window.minSize = NSSize(width: 520, height: 620)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -86,6 +86,9 @@ final class SetupDraft: ObservableObject {
     @Published var targets = ""
     @Published var pin = true
     @Published var error: String?
+    let cidrList = LineListDraft()
+    let targetList = LineListDraft()
+    let selection = RouteMapSelection()
 }
 
 struct SetupGuideView: View {
@@ -94,7 +97,8 @@ struct SetupGuideView: View {
     var onFinished: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
             Text("先設定要走公司 VPN 的網段")
                 .font(.title2.weight(.semibold))
             Text("公開版沒有預設內網網段。至少填一個網段後才能啟用分流。測試目標可以留空，之後再到設定裡補。")
@@ -102,21 +106,25 @@ struct SetupGuideView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Toggle("包含 10.0.0.0/8", isOn: binding(for: "10.0.0.0/8"))
-            Toggle("包含 172.16.0.0/12", isOn: binding(for: "172.16.0.0/12"))
+            SplitRouteMap(
+                picture: model.routePicture,
+                gateway: model.snapshot.defaultGateway,
+                vpnInterface: model.snapshot.vpnInterface,
+                cidrs: $draft.cidrs,
+                targets: $draft.targets,
+                pinDNS: $draft.pin,
+                dnsServers: model.snapshot.vpnDNS.map(\.ip),
+                cidrDraft: draft.cidrList,
+                targetDraft: draft.targetList,
+                selection: draft.selection
+            )
 
-            Text("內網網段，一行一個")
-                .font(.headline)
-            ExampleEditor(text: $draft.cidrs, example: SetupExample.cidrs, height: 90)
-
-            Toggle("把 VPN DNS 固定走 VPN", isOn: $draft.pin)
-
-            Text("內網測試目標（可留空）")
-                .font(.headline)
-            Text("一行一個 IP 或 IP:port。有 port 時只測 TCP。")
+            Text("點圖上的「內網網段」加入網段。測試目標可以留空。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ExampleEditor(text: $draft.targets, example: SetupExample.targets, height: 70)
+
+            Toggle("包含 10.0.0.0/8", isOn: binding(for: "10.0.0.0/8"))
+            Toggle("包含 172.16.0.0/12", isOn: binding(for: "172.16.0.0/12"))
 
             if let error = draft.error ?? model.formError, !error.isEmpty {
                 Text(error)
@@ -131,9 +139,10 @@ struct SetupGuideView: View {
                 Button("開始使用") { finish() }
                     .keyboardShortcut(.defaultAction)
             }
+            }
+            .padding(20)
         }
-        .padding(20)
-        .frame(minWidth: 480, minHeight: 520)
+        .frame(minWidth: 520, minHeight: 620)
     }
 
     private func binding(for cidr: String) -> Binding<Bool> {
@@ -153,6 +162,13 @@ struct SetupGuideView: View {
 
     private var lines: [String] {
         draft.cidrs
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var targetLines: [String] {
+        draft.targets
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }

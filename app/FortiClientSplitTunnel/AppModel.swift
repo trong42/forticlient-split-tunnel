@@ -32,6 +32,15 @@ final class AppModel: ObservableObject {
     @Published var healthRunning = false
     @Published var draftCIDRs = ""
     @Published var draftTargets = ""
+    let cidrListDraft = LineListDraft()
+    let targetListDraft = LineListDraft()
+    let routeMapSelection = RouteMapSelection()
+
+    var routePicture: RoutePicture {
+        if !snapshot.vpnUp { return .vpnDown }
+        if snapshot.splitApplied(config: config) { return .split }
+        return .fullTunnel
+    }
     @Published var draftPin = true
     @Published var draftLaunch = true
     @Published var draftAsk = true
