@@ -185,13 +185,6 @@ final class AppModel: ObservableObject {
         statsTracker.finishSession()
     }
 
-    var vpnLine: String {
-        if snapshot.vpnUp {
-            return "已連線 \(snapshot.vpnInterface ?? "")".trimmingCharacters(in: .whitespaces)
-        }
-        return "未連線"
-    }
-
     func pollRoutes(health: HealthWhen, noteVPN: Bool = false) {
         guard !routeInFlight else {
             if case .now = health { refreshPending = true }

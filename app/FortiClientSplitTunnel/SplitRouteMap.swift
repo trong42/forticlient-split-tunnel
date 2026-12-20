@@ -40,9 +40,9 @@ struct SplitRouteMap: View {
                     .help("使用已儲存的設定測試外網、DNS 和內網目標，不變更路由")
             }
             RouteDiagram(snapshot: model.snapshot, config: model.config, report: model.health,
-                         selection: selection, draft: draft, testing: model.healthRunning) { node in
+                         testing: model.healthRunning, editor: .init(selection: selection, draft: draft) { node in
                 RoutePopover(model: model, selection: selection, draft: $draft, node: node, setup: setup)
-            }
+            })
             Text(setup ? "點「公司內網」加入網段，再按「開始使用」。" : "點選節點查看資訊或設定。動畫表示方向，測試使用已儲存的設定。")
                 .font(.caption).foregroundStyle(.secondary)
             if draft != RouteDraft(model.config) {
@@ -85,14 +85,20 @@ struct SplitRouteMap: View {
 }
 
 /// 連線代表 IPv4 路由，端點標記只反映最近一次完成的探測。
-struct RouteDiagram<Popup: View>: View {
+struct RouteDiagram: View {
+    /// 選單列只呈現即時狀態，設定頁與導引才提供節點編輯。
+    struct Editor {
+        let selection: RouteMapSelection
+        let draft: RouteDraft
+        let popup: (RouteNode) -> RoutePopover
+    }
+
     let snapshot: RouteSnapshot
     let config: AppConfig
     let report: HealthReport?
-    @ObservedObject var selection: RouteMapSelection
-    let draft: RouteDraft
     let testing: Bool
-    let popup: (RouteNode) -> Popup
+    var editor: Editor? = nil
+    private var compact: Bool { editor == nil }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var picture: RoutePicture { snapshot.picture(config: config) }
@@ -128,9 +134,9 @@ struct RouteDiagram<Popup: View>: View {
             Text(summary).font(.callout.weight(.semibold))
             GeometryReader { geometry in
                 let width = geometry.size.width
-                let mac = CGPoint(x: width * 0.14, y: 87)
-                let tunnel = CGPoint(x: width * 0.47, y: 32)
-                let router = CGPoint(x: tunnel.x, y: 152)
+                let mac = CGPoint(x: width * 0.14, y: compact ? 66 : 87)
+                let tunnel = CGPoint(x: width * 0.47, y: compact ? 22 : 32)
+                let router = CGPoint(x: tunnel.x, y: compact ? 113 : 152)
                 let company = CGPoint(x: width * 0.85, y: tunnel.y)
                 let internet = CGPoint(x: company.x, y: router.y)
                 let full = picture == .fullTunnel
@@ -175,7 +181,7 @@ struct RouteDiagram<Popup: View>: View {
                          full ? vpn : local ? home : .secondary, ok: externalOK)
                 }
             }
-            .frame(height: 224)
+            .frame(height: compact ? 170 : 224)
             if picture == .fullTunnel {
                 Label(externalOK == false ? "外網測試失敗，可能是公司 VPN 限制對外連線。" :
                         externalOK == true ? "目前可經 VPN 連到外網測試 IP。" : "公司 VPN 可能限制上網，請測試連線。",
@@ -187,22 +193,25 @@ struct RouteDiagram<Popup: View>: View {
 
     private func node(_ point: CGPoint, _ symbol: String, _ node: RouteNode, _ detail: String,
                       _ color: Color, ok: Bool? = nil) -> some View {
-        let highlighted = selection.hovered == node || selection.selected == node
-        let changed = draft.changedNodes(from: config).contains(node)
+        let highlighted = editor?.selection.hovered == node || editor?.selection.selected == node
+        let changed = editor?.draft.changedNodes(from: config).contains(node) == true
         let checking = testing && (node == .internet || (node == .company && snapshot.vpnUp && !config.targets.isEmpty))
-        let content = VStack(spacing: 3) {
+        let diameter: CGFloat = compact ? 36 : 50
+        let content = VStack(spacing: compact ? 2 : 3) {
             Image(systemName: symbol)
-                .font(.system(size: 23, weight: .medium))
+                .font(.system(size: compact ? 17 : 23, weight: .medium))
                 .foregroundStyle(color)
-                .frame(width: 50, height: 50)
+                .frame(width: diameter, height: diameter)
                 .background(.background, in: Circle())
                 .overlay(Circle().fill(color.opacity(0.05)))
                 .overlay(Circle().stroke(color.opacity(0.5), lineWidth: 1.5))
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: node.editable ? "gearshape.circle.fill" : "info.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(changed ? Color.orange : highlighted ? .accentColor : .secondary)
-                        .background(.background, in: Circle())
+                    if !compact {
+                        Image(systemName: node.editable ? "gearshape.circle.fill" : "info.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(changed ? Color.orange : highlighted ? .accentColor : .secondary)
+                            .background(.background, in: Circle())
+                    }
                 }
                 .scaleEffect(highlighted && !reduceMotion ? 1.08 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: highlighted)
@@ -211,32 +220,39 @@ struct RouteDiagram<Popup: View>: View {
                         ProgressView().controlSize(.small).background(.background, in: Circle())
                     } else if let ok {
                         Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .font(.system(size: 16)).foregroundStyle(ok ? Color.green : .red)
+                            .font(.system(size: compact ? 13 : 16)).foregroundStyle(ok ? Color.green : .red)
                             .background(.background, in: Circle())
                     }
                 }
-            Text(node.rawValue).font(.callout.weight(.semibold))
-            Text(detail).font(.caption).foregroundStyle(ok == false ? Color.red : .secondary)
+            Text(node.rawValue).font((compact ? Font.caption : .callout).weight(.semibold))
+            Text(detail).font(compact ? .caption2 : .caption).foregroundStyle(ok == false ? Color.red : .secondary)
         }
         .lineLimit(1).minimumScaleFactor(0.82)
-        .frame(width: 106, height: 94, alignment: .top)
+        .frame(width: compact ? 90 : 106, height: compact ? 70 : 94, alignment: .top)
         .accessibilityElement(children: .combine)
 
-        return Button {
-            selection.open(node, draft: draft)
-        } label: {
-            content.contentShape(Rectangle())
+        return Group {
+            if let editor {
+                let selection = editor.selection
+                Button {
+                    selection.open(node, draft: editor.draft)
+                } label: {
+                    content.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { selection.hovered = node }
+                    else if selection.hovered == node { selection.hovered = nil }
+                }
+                .help(node.rawValue + (node.editable ? "設定" : "資訊"))
+                .popover(isPresented: Binding(
+                    get: { selection.selected == node },
+                    set: { if !$0 && selection.selected == node { selection.selected = nil } }
+                )) { editor.popup(node) }
+            } else {
+                content
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { selection.hovered = node }
-            else if selection.hovered == node { selection.hovered = nil }
-        }
-        .help(node.rawValue + (node.editable ? "設定" : "資訊"))
-        .popover(isPresented: Binding(
-            get: { selection.selected == node },
-            set: { if !$0 && selection.selected == node { selection.selected = nil } }
-        )) { popup(node) }
-        .position(x: point.x, y: point.y + 22)
+        .position(x: point.x, y: point.y + (compact ? 17 : 22))
     }
 }

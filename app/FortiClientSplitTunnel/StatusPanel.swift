@@ -155,18 +155,16 @@ private struct SectionPages: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("FortiClient 分流")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                Text(AppVersion.marketing)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            Button {
+                SettingsWindowController.shared.show(model: model, category: .splitNetwork)
+            } label: {
+                RouteDiagram(snapshot: model.snapshot, config: model.config, report: model.health,
+                             testing: model.healthRunning)
+                    .contentShape(Rectangle())
             }
-            Text(model.vpnLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.plain)
+            .help("開啟分流網路設定")
+            .accessibilityHint("開啟分流網路設定")
 
             statusBar
 
