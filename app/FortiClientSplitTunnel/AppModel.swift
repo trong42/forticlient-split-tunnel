@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 enum StatusPhase: String {
     case vpnDown
@@ -54,6 +55,8 @@ final class AppModel: ObservableObject {
     var onVpnConnected: (() -> Void)?
     var onAppearanceChanged: ((AppAppearanceMode) -> Void)?
     var onTogglePopoverHotKey: (() -> Void)?
+    var onNeedsSetup: (() -> Void)?
+    var onSetupCompleted: (() -> Void)?
     @Published var formError: String?
     @Published var updateOffer: UpdateOffer?
     @Published var updateChecking = false
@@ -229,7 +232,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var needsSetup: Bool { config.internalCidrs.isEmpty }
+
     func enableSplit() {
+        guard !needsSetup else {
+            alert = "請先設定內網網段。"
+            onNeedsSetup?()
+            return
+        }
         run(command: "on", desiredOnSuccess: true, reason: "啟用分流")
     }
 
@@ -238,6 +248,11 @@ final class AppModel: ObservableObject {
     }
 
     func reapply() {
+        guard !needsSetup else {
+            alert = "請先設定內網網段。"
+            onNeedsSetup?()
+            return
+        }
         run(command: "on", desiredOnSuccess: nil, reason: "重新套用")
     }
 
@@ -326,6 +341,11 @@ final class AppModel: ObservableObject {
         onAppearanceChanged?(newConfig.appearance)
         pruneStatsIfNeeded()
         pollRoutes(health: .now)
+        if newConfig.internalCidrs.isEmpty {
+            onNeedsSetup?()
+        } else {
+            onSetupCompleted?()
+        }
     }
 
     var hasUnsavedChanges: Bool {
@@ -381,8 +401,110 @@ final class AppModel: ObservableObject {
         formError = nil
     }
 
-    func resetDefaultCIDRs() {
-        draftCIDRs = ConfigText.format(AppConfig.default.internalCidrs)
+    func restoreAllDefaults() {
+        NSApp.activate()
+        let dialog = NSAlert()
+        dialog.alertStyle = .warning
+        dialog.messageText = "還原預設值"
+        dialog.informativeText = "會把全部設定寫回預設值。內網網段和測試目標會清空。目前的路由不會立刻改掉；若分流還開著，請再停用或重新套用。"
+        dialog.addButton(withTitle: "還原")
+        dialog.addButton(withTitle: "取消")
+        guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        saveSettings(.default)
+        beginEditing()
+        if formError == nil && alert == nil {
+            lastAction = "已還原預設值。內網網段和測試目標已清空。"
+        }
+        if config.internalCidrs.isEmpty {
+            onNeedsSetup?()
+        }
+    }
+
+    func exportSettings() {
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "forticlient-split-tunnel-settings.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try ConfigStore.encoded(config).write(to: url, options: .atomic)
+            lastAction = "已匯出全部設定。"
+            formError = nil
+        } catch {
+            formError = "無法匯出設定：\(error.localizedDescription)"
+        }
+    }
+
+    func importSettings() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            formError = "無法讀取設定檔：\(error.localizedDescription)"
+            return
+        }
+        if Self.isFullSettings(data) {
+            switch ConfigStore.decodeConfig(data) {
+            case .failure(let issue):
+                formError = issue.message
+            case .success(let imported):
+                saveSettings(imported)
+                beginEditing()
+                if alert == nil {
+                    lastAction = imported.internalCidrs.isEmpty ? "已匯入全部設定。請填入內網網段。" : "已匯入全部設定。"
+                }
+            }
+            return
+        }
+        switch NetworkProfile.decode(data) {
+        case .failure(let issue):
+            formError = issue.message
+        case .success(let profile):
+            beginEditing()
+            draftCIDRs = ConfigText.format(profile.internalCidrs)
+            draftTargets = ConfigText.format(profile.targets)
+            draftPin = profile.pinVpnDns
+            saveDraft()
+            if formError == nil {
+                lastAction = profile.internalCidrs.isEmpty ? "已匯入網路設定。請填入內網網段。" : "已匯入網路設定。"
+            }
+        }
+    }
+
+    private static func isFullSettings(_ data: Data) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["appearance"] != nil || object["launchAtLogin"] != nil || object["updateFrequency"] != nil
+    }
+
+    /// 導引完成：至少要有一個內網網段。測試目標可以空白。
+    func saveSetup(cidrs text: String, targets targetText: String, pinVPNDns: Bool) -> String? {
+        let cidrs: [String]
+        switch ConfigText.parseCIDRs(text) {
+        case .failure(let issue):
+            return issue.message
+        case .success(let parsed):
+            cidrs = parsed
+        }
+        guard !cidrs.isEmpty else { return "至少要有一個內網網段。" }
+        let targets: [String]
+        switch ConfigText.parseTargets(targetText) {
+        case .failure(let issue):
+            return issue.message
+        case .success(let parsed):
+            targets = parsed
+        }
+        beginEditing()
+        draftCIDRs = ConfigText.format(cidrs)
+        draftTargets = ConfigText.format(targets)
+        draftPin = pinVPNDns
+        saveDraft()
+        return formError
     }
 
     func hasDraftCIDR(_ cidr: String) -> Bool {

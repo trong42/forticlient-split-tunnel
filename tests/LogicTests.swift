@@ -17,35 +17,46 @@ enum LogicTests {
         expect(NetParse.isIPv4("192.168.0.1"), "home gateway is IPv4")
         expect(!NetParse.isIPv4("192.168.0"), "short address is not IPv4")
         expect(!NetParse.isIPv4("192.168.0.256"), "octet 256 is not IPv4")
-        expect(NetParse.probeAddress("192.168.10.0/24") == "192.168.10.0", "probe keeps the network address")
+        expect(NetParse.probeAddress("10.1.2.0/24") == "10.1.2.0", "probe keeps the network address")
         expect(NetParse.routeProbe("172.16.0.0/12") == "172.16.0.1", "network address is not a host probe")
         expect(NetParse.routeProbe("10.0.0.0/8") == "10.0.0.1", "broad block is probed inside the range")
-        expect(NetParse.routeProbe("192.168.10.69") == "192.168.10.69", "a single host stays itself")
+        expect(NetParse.routeProbe("10.1.2.3") == "10.1.2.3", "a single host stays itself")
         expect(NetParse.cidrContains("192.168.0.0/16", ip: "192.168.0.1"), "home LAN is inside 192.168.0.0/16")
-        expect(!NetParse.cidrContains("192.168.10.0/24", ip: "192.168.0.1"), "company /24 does not cover home")
+        expect(!NetParse.cidrContains("10.1.2.0/24", ip: "192.168.0.1"), "remote /24 does not cover home")
         expect(!NetParse.cidrContains("10.0.0.0/8", ip: "192.168.0.1"), "10/8 does not cover home")
         expect(NetParse.isTunnel("utun8") && !NetParse.isTunnel("en8"), "utun is the tunnel")
         expect(NetParse.isPhysical("en8") && !NetParse.isPhysical("utun8"), "en is the physical NIC")
     }
 
     static func testConfigText() {
-        switch ConfigText.parseCIDRs("192.168.10.0/24\n\n10.0.0.0/8") {
+        switch ConfigText.parseCIDRs("10.1.2.0/24\n\n10.0.0.0/8") {
         case .success(let cidrs):
-            expect(cidrs == ["192.168.10.0/24", "10.0.0.0/8"], "cidrs keep order and skip blanks")
+            expect(cidrs == ["10.1.2.0/24", "10.0.0.0/8"], "cidrs keep order and skip blanks")
         case .failure(let issue):
             fail(issue.message)
         }
-        if case .success = ConfigText.parseCIDRs("") { fail("empty cidr list should fail") }
+        switch ConfigText.parseCIDRs("") {
+        case .success(let cidrs):
+            expect(cidrs.isEmpty, "empty cidr list is a valid blank default")
+        case .failure(let issue):
+            fail(issue.message)
+        }
         if case .success = ConfigText.parseCIDRs("999.1.1.1/24") { fail("octet 999 should fail") }
-        if case .success = ConfigText.parseCIDRs("192.168.10.0/33") { fail("prefix 33 should fail") }
+        if case .success = ConfigText.parseCIDRs("10.1.2.0/33") { fail("prefix 33 should fail") }
 
-        switch ConfigText.parseTargets("192.168.10.69:5938\n10.1.2.3") {
+        switch ConfigText.parseTargets("10.1.2.3:443\n10.1.2.4") {
         case .success(let targets):
-            expect(targets == ["192.168.10.69:5938", "10.1.2.3"], "targets accept host and host:port")
+            expect(targets == ["10.1.2.3:443", "10.1.2.4"], "targets accept host and host:port")
         case .failure(let issue):
             fail(issue.message)
         }
-        if case .success = ConfigText.parseTargets("192.168.10.69:0") { fail("port 0 should fail") }
+        switch ConfigText.parseTargets("") {
+        case .success(let targets):
+            expect(targets.isEmpty, "empty target list is valid")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+        if case .success = ConfigText.parseTargets("10.1.2.3:0") { fail("port 0 should fail") }
         if case .success = ConfigText.parseTargets("not-an-ip") { fail("hostname target should fail") }
     }
 
@@ -76,35 +87,70 @@ enum LogicTests {
 
         let dns = """
         resolver #1
-          nameserver[0] : 192.168.0.250
-          nameserver[1] : 192.168.0.249
+          nameserver[0] : 10.9.0.2
+          nameserver[1] : 10.9.0.1
           if_index : 29 (utun8)
         resolver #2
-          nameserver[0] : 168.95.1.1
+          nameserver[0] : 1.1.1.1
           if_index : 12 (en8)
         """
         let servers = RouteMonitor.parseDNS(dns)
-        expect(servers.map(\.ip) == ["192.168.0.249", "192.168.0.250"], "VPN DNS is sorted and home DNS is ignored")
+        expect(servers.map(\.ip) == ["10.9.0.1", "10.9.0.2"], "VPN DNS is sorted and home DNS is ignored")
         expect(servers.allSatisfy { $0.interface == "utun8" }, "VPN DNS stays on utun8")
     }
 
     static func testSplitDecision() {
+        expect(AppConfig.default.internalCidrs.isEmpty && AppConfig.default.targets.isEmpty, "shipped defaults have no private networks")
+        expect(AppConfig.default.pinVpnDns, "pinning VPN DNS stays on by default")
+        let exported = AppConfig(
+            internalCidrs: ["10.1.2.0/24"],
+            pinVpnDns: false,
+            targets: ["10.1.2.3:443"],
+            launchAtLogin: false,
+            appearance: .light,
+            updateFrequency: .daily
+        )
+        switch ConfigStore.decodeConfig(try! ConfigStore.encoded(exported)) {
+        case .success(let decoded):
+            expect(decoded == exported, "full settings round-trip")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+        switch ConfigStore.decodeConfig(try! ConfigStore.encoded(.default)) {
+        case .success(let decoded):
+            expect(decoded.internalCidrs.isEmpty && decoded.targets.isEmpty, "default settings stay blank after encode")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+
+        let profile = NetworkProfile(internalCidrs: ["10.1.2.0/24"], pinVpnDns: false, targets: ["10.1.2.3:443"])
+        let encoded = try! profile.encoded()
+        switch NetworkProfile.decode(encoded) {
+        case .success(let decoded):
+            expect(decoded == profile, "network profile round-trips")
+        case .failure(let issue):
+            fail(issue.message)
+        }
+        if case .success = NetworkProfile.decode(Data(#"{"internalCidrs":["999.1.1.0/24"],"pinVpnDns":true,"targets":[]}"#.utf8)) {
+            fail("invalid imported cidr should fail")
+        }
+
         let config = AppConfig(
-            internalCidrs: ["192.168.10.0/24", "10.0.0.0/8"],
+            internalCidrs: ["10.1.2.0/24", "10.0.0.0/8"],
             pinVpnDns: true,
-            targets: ["192.168.10.69:5938"],
+            targets: ["10.1.2.3:443"],
             launchAtLogin: false
         )
         var split = RouteSnapshot.empty
         split.defaultInterface = "en8"
-        split.defaultGateway = "192.168.0.1"
-        split.cidrInterfaces = ["192.168.10.0/24": "utun8", "10.0.0.0/8": "utun8"]
-        split.vpnDNS = [VPNDNS(ip: "192.168.0.250", interface: "utun8")]
-        split.hostInterfaces = ["192.168.0.250": "utun8"]
+        split.defaultGateway = "10.0.0.1"
+        split.cidrInterfaces = ["10.1.2.0/24": "utun8", "10.0.0.0/8": "utun8"]
+        split.vpnDNS = [VPNDNS(ip: "10.9.0.2", interface: "utun8")]
+        split.hostInterfaces = ["10.9.0.2": "utun8"]
         expect(split.vpnUp && split.splitApplied(config: config), "split is on when default is home and internal routes use utun")
 
         var overlapped = split
-        overlapped.hostInterfaces = ["192.168.0.250": "en8"]
+        overlapped.hostInterfaces = ["10.9.0.2": "en8"]
         expect(!overlapped.splitApplied(config: config), "DNS that falls onto the home LAN is not split")
 
         var full = RouteSnapshot.empty

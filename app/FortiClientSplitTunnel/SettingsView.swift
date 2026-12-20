@@ -579,17 +579,19 @@ struct SettingsView: View {
                             subtitle: "這些網段走公司 VPN，其餘流量走家裡網路。一行一個。"
                         )
                         Spacer()
-                        Button("恢復預設網段") {
-                            model.resetDefaultCIDRs()
+                        Button("還原預設值") {
+                            model.restoreAllDefaults()
                         }
                         .buttonStyle(.bordered)
                     }
-                    TextEditor(text: $model.draftCIDRs)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(height: 110)
-                        .padding(6)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                    ExampleEditor(text: $model.draftCIDRs, example: SetupExample.cidrs, height: 110)
+
+                    HStack {
+                        Button("匯出全部設定") { model.exportSettings() }
+                        Button("匯入設定") { model.importSettings() }
+                        Spacer()
+                    }
+                    .buttonStyle(.bordered)
 
                     ForEach(homeWarnings, id: \.self) { warning in
                         Text(warning)
@@ -605,7 +607,7 @@ struct SettingsView: View {
                     symbol: "server.rack",
                     color: .blue,
                     title: "把 VPN DNS 固定走 VPN",
-                    subtitle: "公司 DNS 192.168.0.249 / .250 和家裡的 192.168.0.0/24 重疊。打開後這兩個位址會走 VPN，分流期間家裡同號設備連不到。",
+                    subtitle: "VPN 推送的 DNS 若落在本機網段裡，打開後這些位址會走 VPN。分流期間，本機網段上的同號設備會連不到。",
                     isOn: $model.draftPin
                 )
             }
@@ -620,14 +622,9 @@ struct SettingsView: View {
                         symbol: "dot.radiowaves.left.and.right",
                         color: .green,
                         title: "內網測試目標",
-                        subtitle: "一行一個 IP 或 IP:port（例如 192.168.10.69:5938）。有指定 port 時只測 TCP，不發送 ping。"
+                        subtitle: "一行一個 IP 或 IP:port（例如 10.1.2.3:443）。有指定 port 時只測 TCP，不發送 ping。可以留空。"
                     )
-                    TextEditor(text: $model.draftTargets)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(height: 90)
-                        .padding(6)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                    ExampleEditor(text: $model.draftTargets, example: SetupExample.targets, height: 90)
                 }
                 .padding(14)
             }
@@ -1282,9 +1279,10 @@ struct SettingsView: View {
     }
 
     private var homeWarnings: [String] {
+        guard let gateway = model.snapshot.defaultGateway, NetParse.isIPv4(gateway) else { return [] }
         guard case .success(let cidrs) = ConfigText.parseCIDRs(model.draftCIDRs) else { return [] }
-        return cidrs.filter { NetParse.cidrContains($0, ip: "192.168.0.1") }.map {
-            "\($0) 包含家裡的 192.168.0.0/24，分流後家裡設備會走 VPN。"
+        return cidrs.filter { NetParse.cidrContains($0, ip: gateway) }.map {
+            "\($0) 包含本機閘道 \(gateway)，分流後這個網段的設備會走 VPN。"
         }
     }
 }

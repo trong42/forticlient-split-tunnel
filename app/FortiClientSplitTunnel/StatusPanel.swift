@@ -293,12 +293,18 @@ private struct SectionPages: View {
         VStack(spacing: 2) {
             switch model.phase {
             case .vpnDown:
+                if model.needsSetup {
+                    actionRow("設定內網網段", enabled: !model.busy, tint: .systemBlue) { model.onNeedsSetup?() }
+                }
                 actionRow("啟用分流", enabled: false, tint: .systemGreen) { model.enableSplit() }
                 if model.desiredEnabled {
                     actionRow("不再提醒", enabled: !model.busy) { model.stopAutoReapply() }
                 }
             case .fullTunnel:
-                actionRow("啟用分流", enabled: !model.busy, tint: .systemGreen) { model.enableSplit() }
+                if model.needsSetup {
+                    actionRow("設定內網網段", enabled: !model.busy, tint: .systemBlue) { model.onNeedsSetup?() }
+                }
+                actionRow("啟用分流", enabled: !model.busy && !model.needsSetup, tint: .systemGreen) { model.enableSplit() }
             case .needsReapply:
                 actionRow("重新套用", enabled: !model.busy, tint: .systemOrange) { model.reapply() }
                 actionRow("停用分流", enabled: !model.busy, tint: .systemRed) { model.disableSplit() }

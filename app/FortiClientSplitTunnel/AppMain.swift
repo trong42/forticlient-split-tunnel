@@ -31,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installAppMenu()
         statusController = StatusItemController(model: model)
         model.start()
+        if model.needsSetup {
+            SetupGuideController.shared.show(model: model)
+        }
     }
 
     /// 結束前若分流還在，先停用；取消或失敗就不結束。

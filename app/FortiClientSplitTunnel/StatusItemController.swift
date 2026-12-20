@@ -43,7 +43,24 @@ final class StatusItemController: NSObject {
                 self?.render()
             }
         }
-        model.onVpnConnected = { [weak self] in self?.showPopover() }
+        model.onNeedsSetup = { [weak self] in
+            guard let self else { return }
+            // 確認視窗剛關掉時立刻開導引，視窗可能還在後面。下一輪再拉到前面。
+            DispatchQueue.main.async {
+                SetupGuideController.shared.show(model: self.model)
+            }
+        }
+        model.onSetupCompleted = {
+            SetupGuideController.shared.close()
+        }
+        model.onVpnConnected = { [weak self] in
+            guard let self else { return }
+            if self.model.needsSetup {
+                SetupGuideController.shared.show(model: self.model)
+            } else {
+                self.showPopover()
+            }
+        }
         render()
     }
 

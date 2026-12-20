@@ -1,6 +1,14 @@
 # 診斷 log（含內網 IP / DNS）
 logs/
 
+# 本機交接與個人設定（含真實內網 IP）
+docs/handoff.md
+local/
+
+# 畫面含本機閘道或信箱
+docs/images/menu-overview.png
+docs/images/settings-about.png
+
 # 本機建置產物
 build/
 

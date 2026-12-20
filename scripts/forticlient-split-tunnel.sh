@@ -34,16 +34,10 @@ CONFIG_PATH=""
 PIN_VPN_DNS=1
 
 # ---------------------------------------------------------------------------
-# Customize: remote networks that MUST go through VPN
+# Remote networks that MUST go through VPN.
+# Empty by default. Pass --config, or fill this list before running the script.
 # ---------------------------------------------------------------------------
-INTERNAL_CIDRS=(
-  "10.0.0.0/8"
-  "172.16.0.0/12"
-  # Prefer exact remote prefixes over broad 192.168.0.0/16 if your home is 192.168.x
-  "192.168.10.0/24"
-  "192.168.17.0/24"
-  # "192.168.20.0/24"
-)
+INTERNAL_CIDRS=()
 
 # Optional: force these DNS servers while split is ON (empty = do not touch DNS)
 # Example corporate DNS: SPLIT_DNS_SERVERS=("10.1.1.10" "10.1.1.11")
@@ -81,13 +75,19 @@ load_config() {
     INTERNAL_CIDRS+=("$cidr")
     i=$((i + 1))
   done
-  [[ ${#INTERNAL_CIDRS[@]} -gt 0 ]] || die "Config internalCidrs is empty: $CONFIG_PATH"
+  # 空清單可以讀進來。真正改路由前再要求至少一個網段。
   pin="$(plutil -extract pinVpnDns raw -o - "$CONFIG_PATH" 2>/dev/null || true)"
   case "$pin" in
     false|0|no|NO) PIN_VPN_DNS=0 ;;
     *) PIN_VPN_DNS=1 ;;
   esac
-  log "Config: pinVpnDns=$PIN_VPN_DNS cidrs=${INTERNAL_CIDRS[*]}"
+  log "Config: pinVpnDns=$PIN_VPN_DNS cidrs=${INTERNAL_CIDRS[*]:-}"
+}
+
+require_cidrs() {
+  if [[ ${#INTERNAL_CIDRS[@]} -eq 0 ]]; then
+    die "No internal CIDRs configured. Pass --config with at least one internalCidrs entry."
+  fi
 }
 
 detect_local_iface_and_gw() {
@@ -369,7 +369,11 @@ cmd_status() {
   echo "=== Config ==="
   echo "pinVpnDns=$PIN_VPN_DNS"
   echo "config=${CONFIG_PATH:-"(script defaults)"}"
-  printf 'cidr %s\n' "${INTERNAL_CIDRS[@]}"
+  if [[ ${#INTERNAL_CIDRS[@]} -gt 0 ]]; then
+    printf 'cidr %s\n' "${INTERNAL_CIDRS[@]}"
+  else
+    echo "cidr (none)"
+  fi
   echo
   echo "=== Default route ==="
   route -n get default 2>/dev/null || echo "(none)"
@@ -581,8 +585,8 @@ Usage: sudo $0 <on|off|status|watch|show-config> [--config file.json]
   watch        Keep re-applying split while VPN is connected
   show-config  Print the CIDRs that would be used, then exit
 
---config reads internalCidrs and pinVpnDns. Without it, the defaults
-at the top of this script are used (pin VPN DNS on).
+--config reads internalCidrs and pinVpnDns. Without it, INTERNAL_CIDRS
+at the top of this script is used. That list starts empty.
 EOF
 }
 
@@ -618,7 +622,9 @@ main() {
     show-config)
       load_config
       echo "pinVpnDns=$PIN_VPN_DNS"
-      printf '%s\n' "${INTERNAL_CIDRS[@]}"
+      if [[ ${#INTERNAL_CIDRS[@]} -gt 0 ]]; then
+        printf '%s\n' "${INTERNAL_CIDRS[@]}"
+      fi
       ;;
     status)
       load_config
@@ -626,6 +632,7 @@ main() {
       ;;
     on)
       load_config
+      require_cidrs
       cmd_on
       ;;
     off)
@@ -634,6 +641,7 @@ main() {
       ;;
     watch)
       load_config
+      require_cidrs
       cmd_watch
       ;;
   esac

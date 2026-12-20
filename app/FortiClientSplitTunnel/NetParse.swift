@@ -96,7 +96,6 @@ enum ConfigText {
 
     static func parseCIDRs(_ text: String) -> Result<[String], ConfigIssue> {
         let lines = nonemptyLines(text)
-        if lines.isEmpty { return .failure(ConfigIssue(message: "至少要有一個內網網段。")) }
         var cidrs: [String] = []
         for line in lines {
             guard let address = NetParse.probeAddress(line) else {

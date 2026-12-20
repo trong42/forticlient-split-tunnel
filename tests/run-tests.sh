@@ -84,10 +84,9 @@ grep -qx '0.1.5' "$TMP/open.log" || fail "relaunch should open only after the ne
 
 defaults="$("$SPLIT" show-config)"
 printf '%s\n' "$defaults" | grep -qx 'pinVpnDns=1' || fail "default pin"
-printf '%s\n' "$defaults" | grep -qx '192.168.10.0/24' || fail "default cidr"
-printf '%s\n' "$defaults" | grep -qx '10.0.0.0/8' || fail "default 10/8"
+printf '%s\n' "$defaults" | grep -Eq '^[0-9]' && fail "default cidr list should be empty"
 
-python3 -c 'import json,sys; json.dump({"internalCidrs":["10.1.2.0/24","192.168.17.0/24"],"pinVpnDns":False,"targets":["192.168.10.69:5938"]}, open(sys.argv[1],"w"))' "$TMP/ok.json"
+python3 -c 'import json,sys; json.dump({"internalCidrs":["10.1.2.0/24","10.8.0.0/16"],"pinVpnDns":False,"targets":["10.1.2.3:443"]}, open(sys.argv[1],"w"))' "$TMP/ok.json"
 parsed="$("$SPLIT" show-config --config "$TMP/ok.json")"
 printf '%s\n' "$parsed" | grep -q 'pinVpnDns=0' || fail "config pin off"
 printf '%s\n' "$parsed" | grep -qx '10.1.2.0/24' || fail "config cidr"
@@ -95,6 +94,11 @@ printf '%s\n' "$parsed" | grep -qx '10.1.2.0/24' || fail "config cidr"
 python3 -c 'import json,sys; json.dump({"internalCidrs":["999.1.1.1/24"],"pinVpnDns":True}, open(sys.argv[1],"w"))' "$TMP/bad.json"
 if "$SPLIT" show-config --config "$TMP/bad.json" >/dev/null 2>&1; then
   fail "invalid cidr should exit non-zero"
+fi
+
+python3 -c 'import json,sys; json.dump({"internalCidrs":[],"pinVpnDns":True,"targets":[]}, open(sys.argv[1],"w"))' "$TMP/empty.json"
+if "$SPLIT" on --config "$TMP/empty.json" >/dev/null 2>&1; then
+  fail "empty cidr list must not change routes"
 fi
 
 # --- swift logic ---

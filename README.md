@@ -2,7 +2,7 @@
 
 在 macOS 上讓 FortiClient VPN 只承載公司內網流量，一般上網仍走本機網路。
 
-公司 VPN 是全流量，連上後整台 Mac 會無法上網。這個專案在本機改路由：內網走 VPN 的 `utun`，預設路由拉回家裡的閘道。公司 DNS（`192.168.0.249` / `.250`）和家裡的 `192.168.0.0/24` 重疊，所以會用 host route 把這兩個位址固定走 VPN。完整背景與實測紀錄見 [`docs/handoff.md`](docs/handoff.md)。
+公司 VPN 是全流量，連上後整台 Mac 會無法上網。這個專案在本機改路由：內網走 VPN 的 `utun`，預設路由拉回本機閘道。VPN 推送的 DNS 若落在本機網段裡，會用 host route 把那些位址固定走 VPN。做法見 [`docs/handoff.example.md`](docs/handoff.example.md)。
 
 ## Menu bar App
 
@@ -17,13 +17,9 @@
 
 ### 介面預覽
 
-| 選單列主面板（概覽） | 連線與流量統計 |
+| 連線與流量統計 | 獨立設定視窗（通用） |
 |:---:|:---:|
-| ![選單列概覽](docs/images/menu-overview.png) | ![統計分頁](docs/images/menu-stats.png) |
-
-| 獨立設定視窗（通用） | 關於與更新 |
-|:---:|:---:|
-| ![設定通用](docs/images/settings-general.png) | ![關於與更新](docs/images/settings-about.png) |
+| ![統計分頁](docs/images/menu-stats.png) | ![設定通用](docs/images/settings-general.png) |
 
 ### 主要功能與運作方式
 
@@ -41,9 +37,9 @@
 - 設定檔：`~/Library/Application Support/FortiClientSplitTunnel/config.json`
 - 統計資料庫：`~/Library/Application Support/FortiClientSplitTunnel/stats.sqlite`
 
-預設內網網段是 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.10.0/24`、`192.168.17.0/24`。預設測試目標是 `192.168.10.69:5938`（TeamViewer 區域網路）。有 port 時只測 TCP。
+第一次打開時內網網段是空的，會跳出導引。至少填一個網段後才能啟用分流。內網測試目標可以留空；有 port 時只測 TCP。設定裡可以匯出、匯入全部設定，也可以還原預設值。還原後內網網段和測試目標會清空。
 
-`10.0.0.0/8` 與 `172.16.0.0/12` 範圍很大。Docker、Tailscale 或其他 VPN 若用到這些網段，流量會走公司 VPN。固定 VPN DNS 期間，家裡的 `192.168.0.249` / `.250` 會連不到。
+`10.0.0.0/8` 與 `172.16.0.0/12` 是選用的快速開關，預設關閉。範圍很大，Docker、Tailscale 或其他 VPN 若用到這些網段，流量會走公司 VPN。固定 VPN DNS 期間，本機網段上與 VPN DNS 同號的設備會連不到。
 
 ### 修改後怎麼測、怎麼出安裝檔
 
@@ -115,7 +111,8 @@
 | `scripts/vpn-diagnose.sh` | 離線診斷，結果寫進 `logs/` |
 | `logs/app/` | App 狀態（`status.txt`）與操作紀錄（`events.log`） |
 | `logs/vpn-diag/` | 診斷 log（含 IP，勿公開，不會被 commit） |
-| `docs/handoff.md` | 交接文件 |
+| `docs/handoff.example.md` | 公開的做法說明 |
+| `docs/handoff.md` | 本機交接（含真實 IP，不進 git） |
 
 ## 腳本
 
@@ -131,5 +128,5 @@ sudo ./forticlient-split-tunnel.sh on --config ~/Library/Application\ Support/Fo
 sudo ./forticlient-split-tunnel.sh off --config ~/Library/Application\ Support/FortiClientSplitTunnel/config.json
 
 # 診斷（VPN 連線前或連線後執行皆可；可離線，結果留在 logs/）
-sudo TARGETS="192.168.10.69:5938" ./vpn-diagnose.sh auto
+sudo TARGETS="10.1.2.3:443" ./vpn-diagnose.sh auto
 ```

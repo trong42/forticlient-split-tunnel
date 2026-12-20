@@ -87,11 +87,48 @@ struct AppConfig: Codable, Equatable, Sendable {
     var statsRetention: StatsRetention = .forever
 
     static let `default` = AppConfig(
-        internalCidrs: ["10.0.0.0/8", "172.16.0.0/12", "192.168.10.0/24", "192.168.17.0/24"],
+        internalCidrs: [],
         pinVpnDns: true,
-        targets: ["192.168.10.69:5938"],
+        targets: [],
         launchAtLogin: true
     )
+
+    var networkProfile: NetworkProfile {
+        NetworkProfile(internalCidrs: internalCidrs, pinVpnDns: pinVpnDns, targets: targets)
+    }
+}
+
+/// 只含內網網段、VPN DNS 固定、測試目標。給匯出與匯入使用。
+struct NetworkProfile: Codable, Equatable, Sendable {
+    var internalCidrs: [String]
+    var pinVpnDns: Bool
+    var targets: [String]
+
+    static func decode(_ data: Data) -> Result<NetworkProfile, ConfigIssue> {
+        let profile: NetworkProfile
+        do {
+            profile = try JSONDecoder().decode(NetworkProfile.self, from: data)
+        } catch {
+            return .failure(ConfigIssue(message: "設定檔讀不起來（\(error.localizedDescription)）。"))
+        }
+        switch ConfigText.parseCIDRs(profile.internalCidrs.joined(separator: "\n")) {
+        case .failure(let issue):
+            return .failure(issue)
+        case .success(let cidrs):
+            switch ConfigText.parseTargets(profile.targets.joined(separator: "\n")) {
+            case .failure(let issue):
+                return .failure(issue)
+            case .success(let targets):
+                return .success(NetworkProfile(internalCidrs: cidrs, pinVpnDns: profile.pinVpnDns, targets: targets))
+            }
+        }
+    }
+
+    func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
 }
 
 struct ConfigStore {
@@ -114,45 +151,66 @@ struct ConfigStore {
         }
         do {
             let data = try Data(contentsOf: configURL)
-            let file = try JSONDecoder().decode(FileConfig.self, from: data)
-            let config = AppConfig(
-                internalCidrs: file.internalCidrs,
-                pinVpnDns: file.pinVpnDns ?? true,
-                targets: file.targets ?? [],
-                launchAtLogin: file.launchAtLogin ?? true,
-                askOnVpnConnect: file.askOnVpnConnect ?? true,
-                warnOnVpnDisconnect: file.warnOnVpnDisconnect ?? true,
-                appearance: file.appearance ?? .dark,
-                updateFrequency: file.updateFrequency ?? .hourly,
-                pollIntervalSeconds: [3, 5, 10].contains(file.pollIntervalSeconds ?? 5) ? (file.pollIntervalSeconds ?? 5) : 5,
-                healthIntervalSeconds: [15, 30, 60].contains(file.healthIntervalSeconds ?? 30) ? (file.healthIntervalSeconds ?? 30) : 30,
-                restoreOnQuit: file.restoreOnQuit ?? true,
-                toggleSplitHotKey: file.toggleSplitHotKey ?? .defaultToggleSplit,
-                togglePopoverHotKey: file.togglePopoverHotKey ?? .defaultTogglePopover,
-                statsEnabled: file.statsEnabled ?? true,
-                statsTrafficEnabled: file.statsTrafficEnabled ?? true,
-                statsRetention: file.statsRetention ?? .forever
-            )
-            switch ConfigText.parseCIDRs(config.internalCidrs.joined(separator: "\n")) {
+            switch Self.decodeConfig(data) {
+            case .success(let config):
+                return (config, nil)
             case .failure(let issue):
-                return (.default, "設定檔的網段無效（\(issue.message)）。畫面先用預設值，按儲存才會覆寫。")
-            case .success:
-                break
+                return (.default, "\(issue.message)畫面先用預設值，按儲存才會覆寫。")
             }
-            if case .failure(let issue) = ConfigText.parseTargets(config.targets.joined(separator: "\n")) {
-                return (.default, "設定檔的測試目標無效（\(issue.message)）。畫面先用預設值，按儲存才會覆寫。")
-            }
-            return (config, nil)
         } catch {
             return (.default, "設定檔讀不起來（\(error.localizedDescription)）。畫面先用預設值，按儲存才會覆寫。")
         }
     }
 
-    func save(_ config: AppConfig) throws {
+    static func encoded(_ config: AppConfig) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(config)
-        try data.write(to: configURL, options: .atomic)
+        return try encoder.encode(config)
+    }
+
+    static func decodeConfig(_ data: Data) -> Result<AppConfig, ConfigIssue> {
+        let file: FileConfig
+        do {
+            file = try JSONDecoder().decode(FileConfig.self, from: data)
+        } catch {
+            return .failure(ConfigIssue(message: "設定檔讀不起來（\(error.localizedDescription)）。"))
+        }
+        let config = AppConfig(
+            internalCidrs: file.internalCidrs,
+            pinVpnDns: file.pinVpnDns ?? true,
+            targets: file.targets ?? [],
+            launchAtLogin: file.launchAtLogin ?? true,
+            askOnVpnConnect: file.askOnVpnConnect ?? true,
+            warnOnVpnDisconnect: file.warnOnVpnDisconnect ?? true,
+            appearance: file.appearance ?? .dark,
+            updateFrequency: file.updateFrequency ?? .hourly,
+            pollIntervalSeconds: [3, 5, 10].contains(file.pollIntervalSeconds ?? 5) ? (file.pollIntervalSeconds ?? 5) : 5,
+            healthIntervalSeconds: [15, 30, 60].contains(file.healthIntervalSeconds ?? 30) ? (file.healthIntervalSeconds ?? 30) : 30,
+            restoreOnQuit: file.restoreOnQuit ?? true,
+            toggleSplitHotKey: file.toggleSplitHotKey ?? .defaultToggleSplit,
+            togglePopoverHotKey: file.togglePopoverHotKey ?? .defaultTogglePopover,
+            statsEnabled: file.statsEnabled ?? true,
+            statsTrafficEnabled: file.statsTrafficEnabled ?? true,
+            statsRetention: file.statsRetention ?? .forever
+        )
+        switch ConfigText.parseCIDRs(config.internalCidrs.joined(separator: "\n")) {
+        case .failure(let issue):
+            return .failure(ConfigIssue(message: "設定檔的網段無效（\(issue.message)）。"))
+        case .success(let cidrs):
+            switch ConfigText.parseTargets(config.targets.joined(separator: "\n")) {
+            case .failure(let issue):
+                return .failure(ConfigIssue(message: "設定檔的測試目標無效（\(issue.message)）。"))
+            case .success(let targets):
+                var normalized = config
+                normalized.internalCidrs = cidrs
+                normalized.targets = targets
+                return .success(normalized)
+            }
+        }
+    }
+
+    func save(_ config: AppConfig) throws {
+        try Self.encoded(config).write(to: configURL, options: .atomic)
     }
 
     func loadDesired() -> Bool {
